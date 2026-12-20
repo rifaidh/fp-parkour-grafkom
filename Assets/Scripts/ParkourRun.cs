@@ -10,14 +10,18 @@ public sealed class ParkourRun : MonoBehaviour
     public Light PortalLight { private get; set; }
     public ParkourHud Hud { private get; set; }
     public float FallHeight { private get; set; } = -20f;
+    public Camera RadarCamera { private get; set; }
+    public Material PortalEnergyMaterial { private get; set; }
 
     private static readonly int GateOpen = Animator.StringToHash("Open");
+    private static readonly int ActiveAmountId = Shader.PropertyToID("_ActiveAmount");
     private PlayerController player;
     private PlayerScore score;
     private Transform checkpoint;
     private int checkpointNumber;
+    private int lastWholeSeconds = -1;
     private float elapsed;
-    private float toastUntil;
+    private float toastRemaining;
     private string pendingRespawn;
     private bool paused;
     private bool finished;
@@ -45,13 +49,18 @@ public sealed class ParkourRun : MonoBehaviour
             return;
         }
 
-        if (keys?.hKey.wasPressedThisFrame == true)
+        if (keys?.hKey.wasPressedThisFrame == true || (paused && keys?.escapeKey.wasPressedThisFrame == true))
             ToggleHelp();
 
         if (!paused && !finished)
         {
-            elapsed += Time.deltaTime;
-            Hud.UpdateTime(FormatTime(elapsed));
+            elapsed += Mathf.Min(Time.deltaTime, 0.05f);
+            int wholeSeconds = Mathf.FloorToInt(elapsed);
+            if (wholeSeconds != lastWholeSeconds)
+            {
+                lastWholeSeconds = wholeSeconds;
+                Hud.UpdateTime(wholeSeconds);
+            }
 
             if (transform.position.y < FallHeight)
                 RequestRespawn("Kamu jatuh ke awan.");
@@ -59,13 +68,20 @@ public sealed class ParkourRun : MonoBehaviour
             if (pendingRespawn != null)
             {
                 player.Respawn(checkpoint ?? InitialSpawn);
+                Hud.TriggerRespawnFlash();
                 ShowMessage(pendingRespawn + (checkpointNumber > 0 ? " Kembali ke checkpoint." : " Kembali ke awal."), 3f);
                 pendingRespawn = null;
             }
+
+            if (toastRemaining > 0f)
+            {
+                toastRemaining -= Time.deltaTime;
+                if (toastRemaining <= 0f)
+                    Hud.SetNotice(string.Empty);
+            }
         }
 
-        if (Time.unscaledTime >= toastUntil)
-            Hud.SetNotice(string.Empty);
+        Hud.TickAnimations(Time.unscaledDeltaTime);
     }
 
     public void SetCheckpoint(int number, Transform spawn)
@@ -95,6 +111,7 @@ public sealed class ParkourRun : MonoBehaviour
 
         Time.timeScale = paused ? 0f : 1f;
         player.SetControlsPaused(paused);
+        if (RadarCamera != null) RadarCamera.enabled = !paused && !finished;
         Hud.SetHelp(paused);
         if (!paused && restoreCursorLock)
             PlayerController.SetCursorLocked(true);
@@ -114,6 +131,7 @@ public sealed class ParkourRun : MonoBehaviour
 
         finished = true;
         player.SetControlsPaused(true);
+        if (RadarCamera != null) RadarCamera.enabled = false;
         PlayerController.SetCursorLocked(false);
         Hud.ShowVictory($"Skor {score.Score}\nKolektibel {score.Collected}/{score.TotalCollectibles}\nWaktu {FormatTime(elapsed)}");
     }
@@ -141,6 +159,8 @@ public sealed class ParkourRun : MonoBehaviour
         if (!score.HasAllCoins) return;
         Gate.SetBool(GateOpen, true);
         PortalLight.color = new Color(0.22f, 1f, 0.8f);
+        if (PortalEnergyMaterial != null)
+            PortalEnergyMaterial.SetFloat(ActiveAmountId, 1f);
         PortalAura.Play();
         ShowMessage("Portal terbuka. Lanjut ke gerbang di atap tertinggi.", 5f);
     }
@@ -154,7 +174,7 @@ public sealed class ParkourRun : MonoBehaviour
     private void ShowMessage(string message, float duration)
     {
         Hud.SetNotice(message);
-        toastUntil = Time.unscaledTime + duration;
+        toastRemaining = duration;
     }
 
     private static string FormatTime(float seconds)

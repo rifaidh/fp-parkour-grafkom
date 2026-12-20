@@ -33,10 +33,23 @@ public sealed partial class ParkourLevel : MonoBehaviour
     private Material mapPlatform;
     private Material coinMetal;
     private Material sparkMaterial;
+    private Material portalEnergyMaterial;
+    private Material skylineWindowMaterial;
     private int radarLayer;
+
+    private static Mesh cubeMesh;
+    private static Mesh cylinderMesh;
+    private static Mesh quadMesh;
 
     private void Awake()
     {
+        if (rooftops == null || rooftops.Length < 4)
+        {
+            Debug.LogError("ParkourLevel memerlukan minimal 4 rooftop pada Inspector.", this);
+            enabled = false;
+            return;
+        }
+
         radarLayer = LayerMask.NameToLayer("Minimap");
         steel = Surface("Baja", new Color(0.09f, 0.17f, 0.22f), 0.48f, 0.48f);
         trim = Surface("Trim Beton", new Color(0.45f, 0.59f, 0.64f), 0.12f, 0.25f);
@@ -46,6 +59,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         mapCoin = Flat("Koin Radar", new Color(1f, 0.84f, 0.16f));
         mapPlatform = Flat("Platform Radar", Teal);
         sparkMaterial = ParticleMaterial("Kilauan", CreateParticleTexture(false));
+        portalEnergyMaterial = CreatePortalEnergyMaterial();
+        skylineWindowMaterial = CreateSkylineWindowMaterial();
 
         SetupAtmosphere();
         BuildCity();
@@ -85,13 +100,16 @@ public sealed partial class ParkourLevel : MonoBehaviour
         camera.gameObject.AddComponent<AudioListener>();
 
         var movement = player.AddComponent<PlayerController>();
+        BuildPlayerAvatar(player.transform, movement);
         var score = player.AddComponent<PlayerScore>();
+        score.Initialize(coins != null ? coins.Length : 0);
         var run = player.AddComponent<ParkourRun>();
         run.InitialSpawn = start;
         run.FallHeight = FallHeight;
         run.Gate = gate;
         run.PortalAura = aura;
         run.PortalLight = portalLight;
+        run.PortalEnergyMaterial = portalEnergyMaterial;
         run.CoinSparkles = BuildCoinSparkles();
 
         var radar = Node("Minimap Camera", transform, new Vector3(start.position.x, 37f, start.position.z)).gameObject.AddComponent<Camera>();
@@ -108,17 +126,48 @@ public sealed partial class ParkourLevel : MonoBehaviour
         radar.allowMSAA = false;
         radar.targetTexture = radarTexture;
         radar.gameObject.AddComponent<MinimapFollow>().player = player.transform;
+        run.RadarCamera = radar;
 
         var ui = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
         ui.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();
         hud = new ParkourHud(run, movement, hudFont, joystickPrefab, radarTexture);
         touchAvailable = TouchAvailable();
-        Own(hud.Circle.texture);
-        Own(hud.Circle);
         run.Hud = hud;
         movement.BindTouch(hud.Joystick, hud.TouchLook);
         score.BindLabel(hud.ScoreLabel);
         player.SetActive(true);
+    }
+
+    private void BuildPlayerAvatar(Transform player, PlayerController movement)
+    {
+        var avatar = Node("Avatar Runner", player, Vector3.zero);
+
+        // Torso & glowing futuristic pack
+        Box("Badan", avatar, new Vector3(0f, 1.02f, 0f), new Vector3(0.46f, 0.58f, 0.28f), steel);
+        Box("Aksen Dada", avatar, new Vector3(0f, 1.12f, 0.145f), new Vector3(0.30f, 0.10f, 0.03f), mint);
+        Box("Ransel", avatar, new Vector3(0f, 1.06f, -0.17f), new Vector3(0.28f, 0.34f, 0.12f), trim);
+        Box("Strip Punggung", avatar, new Vector3(0f, 1.06f, -0.235f), new Vector3(0.14f, 0.22f, 0.02f), mint);
+
+        // Head & visor
+        Box("Kepala", avatar, new Vector3(0f, 1.50f, 0f), new Vector3(0.30f, 0.30f, 0.30f), trim);
+        Box("Visor", avatar, new Vector3(0f, 1.52f, 0.155f), new Vector3(0.24f, 0.10f, 0.03f), amber);
+
+        // Articulated arms & legs (pivots at shoulder/hip)
+        var leftArm = Node("Lengan Kiri", avatar, new Vector3(-0.30f, 1.24f, 0f));
+        Box("Bahu Kiri", leftArm, new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.14f), steel);
+
+        var rightArm = Node("Lengan Kanan", avatar, new Vector3(0.30f, 1.24f, 0f));
+        Box("Bahu Kanan", rightArm, new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.14f), steel);
+
+        var leftLeg = Node("Kaki Kiri", avatar, new Vector3(-0.12f, 0.72f, 0f));
+        Box("Tungkai Kiri", leftLeg, new Vector3(0f, -0.34f, 0f), new Vector3(0.16f, 0.68f, 0.18f), steel);
+        Box("Sepatu Kiri", leftLeg, new Vector3(0f, -0.66f, 0.05f), new Vector3(0.17f, 0.10f, 0.26f), trim);
+
+        var rightLeg = Node("Kaki Kanan", avatar, new Vector3(0.12f, 0.72f, 0f));
+        Box("Tungkai Kanan", rightLeg, new Vector3(0f, -0.34f, 0f), new Vector3(0.16f, 0.68f, 0.18f), steel);
+        Box("Sepatu Kanan", rightLeg, new Vector3(0f, -0.66f, 0.05f), new Vector3(0.17f, 0.10f, 0.26f), trim);
+
+        movement.BindAvatar(avatar, leftLeg, rightLeg, leftArm, rightArm);
     }
 
     private void BuildCity()
@@ -140,6 +189,11 @@ public sealed partial class ParkourLevel : MonoBehaviour
             tower.transform.localScale = new Vector3(width, 0.75f, width);
             foreach (var collider in tower.GetComponentsInChildren<Collider>())
                 collider.enabled = false;
+            if (skylineWindowMaterial != null)
+            {
+                foreach (var renderer in tower.GetComponentsInChildren<MeshRenderer>())
+                    renderer.sharedMaterial = skylineWindowMaterial;
+            }
             if (row % 2 == 0)
                 Box("Penthouse", tower.transform, new Vector3(-2.5f, 1.6f, 1f), new Vector3(5f, 2.2f, 4f), steel);
         }
@@ -181,6 +235,7 @@ public sealed partial class ParkourLevel : MonoBehaviour
         Sign(details, new Vector3(-4.66f, 1.95f, index == 1 ? -4.7f : 0.8f), $"{index + 1:00}   {zone}");
         var radarTile = Box("Siluet Radar", details, new Vector3(0, 21f - roof.position.y, 0), new Vector3(12.4f, 0.08f, 12.4f), mapRoof);
         radarTile.layer = radarLayer;
+        StaticBatchingUtility.Combine(details.gameObject);
     }
 
     private void AddVent(Transform parent, Vector3 place)
@@ -202,12 +257,15 @@ public sealed partial class ParkourLevel : MonoBehaviour
             Kinematic(coin);
 
             var icon = coin.transform.Find("MinimapIcon");
-            icon.position = new Vector3(icon.position.x, 22.2f, icon.position.z);
-            icon.localScale = Vector3.one * 1.55f;
-            icon.gameObject.layer = radarLayer;
-            var iconRenderer = icon.GetComponent<Renderer>();
-            iconRenderer.sharedMaterial = mapCoin;
-            iconRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            if (icon != null)
+            {
+                icon.position = new Vector3(icon.position.x, 22.2f, icon.position.z);
+                icon.localScale = Vector3.one * 1.55f;
+                icon.gameObject.layer = radarLayer;
+                var iconRenderer = icon.GetComponent<Renderer>();
+                iconRenderer.sharedMaterial = mapCoin;
+                iconRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
 
             foreach (var mesh in coin.GetComponentsInChildren<MeshRenderer>())
             {
@@ -317,6 +375,12 @@ public sealed partial class ParkourLevel : MonoBehaviour
         MakeTrigger("Garis Finish", portal, new Vector3(0, 1.1f, 1.05f), new Vector3(3.4f, 2.2f, 1.15f), ParkourTrigger.Action.Portal);
 
         beacon = Point("Lampu Portal", portal, new Vector3(0, 2.92f, -0.36f), Warm, 4.2f, 7f);
+        if (portalEnergyMaterial != null)
+        {
+            var energy = Shape(PrimitiveType.Quad, "Energi Portal", portal, new Vector3(0, 1.75f, 0.25f),
+                new Vector3(3.9f, 3.35f, 1f), portalEnergyMaterial, false);
+            energy.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+        }
         aura = BuildAura(portal);
         return animator;
     }
@@ -339,8 +403,16 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (originalSkybox != null)
+            RenderSettings.skybox = originalSkybox;
+        hud?.Dispose();
+        hud = null;
         for (int index = generatedAssets.Count - 1; index >= 0; index--)
-            Destroy(generatedAssets[index]);
+        {
+            if (generatedAssets[index] != null)
+                Destroy(generatedAssets[index]);
+        }
+        generatedAssets.Clear();
     }
 
     private static ParkourTrigger MakeTrigger(string name, Transform parent, Vector3 position, Vector3 size, ParkourTrigger.Action effect)
@@ -371,21 +443,42 @@ public sealed partial class ParkourLevel : MonoBehaviour
         return node;
     }
 
+    private static Mesh GetBuiltinMesh(PrimitiveType type)
+    {
+        if (type == PrimitiveType.Cube && cubeMesh != null) return cubeMesh;
+        if (type == PrimitiveType.Cylinder && cylinderMesh != null) return cylinderMesh;
+        if (type == PrimitiveType.Quad && quadMesh != null) return quadMesh;
+
+        var temp = GameObject.CreatePrimitive(type);
+        var mesh = temp.GetComponent<MeshFilter>().sharedMesh;
+        temp.SetActive(false);
+        Destroy(temp);
+        if (type == PrimitiveType.Cube) cubeMesh = mesh;
+        else if (type == PrimitiveType.Cylinder) cylinderMesh = mesh;
+        else if (type == PrimitiveType.Quad) quadMesh = mesh;
+        return mesh;
+    }
+
     private static GameObject Shape(PrimitiveType type, string name, Transform parent, Vector3 position,
         Vector3 scale, Material material, bool collidable)
     {
-        var shape = GameObject.CreatePrimitive(type);
-        shape.name = name;
+        if (collidable)
+        {
+            var primitive = GameObject.CreatePrimitive(type);
+            primitive.name = name;
+            primitive.transform.SetParent(parent, false);
+            primitive.transform.localPosition = position;
+            primitive.transform.localScale = scale;
+            primitive.GetComponent<MeshRenderer>().sharedMaterial = material;
+            return primitive;
+        }
+
+        var shape = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
         shape.transform.SetParent(parent, false);
         shape.transform.localPosition = position;
         shape.transform.localScale = scale;
+        shape.GetComponent<MeshFilter>().sharedMesh = GetBuiltinMesh(type);
         shape.GetComponent<MeshRenderer>().sharedMaterial = material;
-        if (!collidable)
-        {
-            var collider = shape.GetComponent<Collider>();
-            collider.enabled = false;
-            Destroy(collider);
-        }
         return shape;
     }
 

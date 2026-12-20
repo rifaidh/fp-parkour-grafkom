@@ -6,6 +6,20 @@ public sealed partial class ParkourLevel
     [SerializeField] private Texture2D coinBaseMap = null;
     [SerializeField] private Texture2D coinNormalMap = null;
 
+    private static readonly int SkyTintId = Shader.PropertyToID("_SkyTint");
+    private static readonly int GroundColorId = Shader.PropertyToID("_GroundColor");
+    private static readonly int AtmosphereThicknessId = Shader.PropertyToID("_AtmosphereThickness");
+    private static readonly int ExposureId = Shader.PropertyToID("_Exposure");
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+    private static readonly int BumpMapId = Shader.PropertyToID("_BumpMap");
+    private static readonly int BumpScaleId = Shader.PropertyToID("_BumpScale");
+    private static readonly int MetallicId = Shader.PropertyToID("_Metallic");
+    private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
+    private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
+    private Material originalSkybox;
+
     private void SetupAtmosphere()
     {
         RenderSettings.fog = true;
@@ -29,11 +43,12 @@ public sealed partial class ParkourLevel
 
         if (RenderSettings.skybox != null)
         {
-            var sky = Own(new Material(RenderSettings.skybox));
-            sky.SetColor("_SkyTint", new Color(0.53f, 0.69f, 0.80f));
-            sky.SetColor("_GroundColor", new Color(0.52f, 0.61f, 0.70f));
-            sky.SetFloat("_AtmosphereThickness", 0.96f);
-            sky.SetFloat("_Exposure", 1.05f);
+            originalSkybox = RenderSettings.skybox;
+            var sky = Own(new Material(originalSkybox));
+            sky.SetColor(SkyTintId, new Color(0.53f, 0.69f, 0.80f));
+            sky.SetColor(GroundColorId, new Color(0.52f, 0.61f, 0.70f));
+            sky.SetFloat(AtmosphereThicknessId, 0.96f);
+            sky.SetFloat(ExposureId, 1.05f);
             RenderSettings.skybox = sky;
         }
 
@@ -171,13 +186,13 @@ public sealed partial class ParkourLevel
     private Material Surface(string name, Color color, float metallic, float smoothness, bool litAccent = false)
     {
         var surface = Own(new Material(litShader) { name = name, enableInstancing = true });
-        surface.SetColor("_BaseColor", color);
-        surface.SetFloat("_Metallic", metallic);
-        surface.SetFloat("_Smoothness", smoothness);
+        surface.SetColor(BaseColorId, color);
+        surface.SetFloat(MetallicId, metallic);
+        surface.SetFloat(SmoothnessId, smoothness);
         if (litAccent)
         {
             surface.EnableKeyword("_EMISSION");
-            surface.SetColor("_EmissionColor", color * 0.28f);
+            surface.SetColor(EmissionColorId, color * 0.28f);
         }
         return surface;
     }
@@ -185,12 +200,12 @@ public sealed partial class ParkourLevel
     private Material CoinMaterial(Material source)
     {
         var material = Own(new Material(source) { name = "Emas Cetak" });
-        material.SetColor("_BaseColor", Color.white);
-        material.SetTexture("_BaseMap", coinBaseMap);
-        material.SetTexture("_BumpMap", coinNormalMap);
-        material.SetFloat("_Metallic", 0.63f);
-        material.SetFloat("_Smoothness", 0.62f);
-        material.SetFloat("_BumpScale", 0.65f);
+        material.SetColor(BaseColorId, Color.white);
+        material.SetTexture(BaseMapId, coinBaseMap);
+        material.SetTexture(BumpMapId, coinNormalMap);
+        material.SetFloat(MetallicId, 0.63f);
+        material.SetFloat(SmoothnessId, 0.62f);
+        material.SetFloat(BumpScaleId, 0.65f);
         material.EnableKeyword("_NORMALMAP");
         return material;
     }
@@ -198,14 +213,28 @@ public sealed partial class ParkourLevel
     private Material Flat(string name, Color color)
     {
         var material = Own(new Material(unlitShader) { name = name, enableInstancing = true });
-        material.SetColor("_BaseColor", color);
+        material.SetColor(BaseColorId, color);
         return material;
     }
 
     private Material ParticleMaterial(string name, Texture2D texture)
     {
         var material = Own(new Material(particleShader) { name = name });
-        material.SetTexture("_BaseMap", texture);
+        material.SetTexture(BaseMapId, texture);
         return material;
+    }
+
+    private Material CreatePortalEnergyMaterial()
+    {
+        var shader = Shader.Find("Parkour/Portal Energy");
+        if (shader == null) return null;
+        return Own(new Material(shader) { name = "Energi Portal" });
+    }
+
+    private Material CreateSkylineWindowMaterial()
+    {
+        var shader = Shader.Find("Parkour/Skyscraper Windows");
+        if (shader == null) return null;
+        return Own(new Material(shader) { name = "Jendela Skyline", enableInstancing = true });
     }
 }

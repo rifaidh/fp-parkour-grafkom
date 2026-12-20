@@ -1,11 +1,13 @@
+using System;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
-public sealed class ParkourHud
+public sealed class ParkourHud : IDisposable
 {
     private static readonly Color Ink = new(0.035f, 0.105f, 0.155f, 0.94f);
     private static readonly Color Mist = new(0.69f, 0.81f, 0.85f);
@@ -21,24 +23,31 @@ public sealed class ParkourHud
     private readonly TMP_Text noticeLabel;
     private readonly TMP_Text resultsLabel;
     private readonly TMP_Text desktopHint;
+    private readonly TMP_Text cameraModeLabel;
+    private readonly PlayerController boundPlayer;
+    private readonly CanvasGroup noticeGroup;
+    private readonly Image respawnFlash;
+    private float targetNoticeAlpha;
+    private float flashAlpha;
     private bool modalOpen;
+    private bool disposed;
 
     public TMP_Text ScoreLabel { get; }
     public ParkourTouchLook TouchLook { get; }
     public Joystick Joystick { get; }
-    public Sprite Circle => circle;
 
     public ParkourHud(ParkourRun run, PlayerController player, TMP_FontAsset fontAsset,
         GameObject joystickPrefab, RenderTexture radarTexture)
     {
         font = fontAsset;
+        boundPlayer = player;
         circle = CreateCircle();
         var canvas = new GameObject("HUD", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
         var scaler = canvas.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1280f, 720f);
-        scaler.matchWidthOrHeight = 0f;
+        scaler.matchWidthOrHeight = 0.5f;
 
         safe = Rect("Safe Area", canvas.transform);
         Stretch(safe);
@@ -57,10 +66,12 @@ public sealed class ParkourHud
         Label("Judul", stats, "SKYSCRAPER  PARKOUR", 15, Aqua, left, left, new Vector2(15, -10), new Vector2(196, 23), true);
         ScoreLabel = Label("Skor dan Kolektibel", stats, "", 21, Paper, left, left, new Vector2(15, -36), new Vector2(194, 55), true);
         timeLabel = Label("Timer", stats, string.Empty, 17, Mist, left, left, new Vector2(15, -99), new Vector2(192, 24), true);
-        UpdateTime("00:00");
+        UpdateTime(0);
 
         Button("Restart", safe, right, right, new Vector2(-24, -22), new Vector2(106, 44), run.Restart);
         Button("?", safe, right, right, new Vector2(-138, -22), new Vector2(44, 44), run.ToggleHelp);
+        cameraModeLabel = Button(player.IsThirdPerson ? "3P" : "1P", safe, right, right, new Vector2(-190, -22), new Vector2(54, 44), player.ToggleCameraMode);
+        player.CameraModeChanged += OnCameraModeChanged;
 
         var radar = Rect("Radar", safe, right, right, new Vector2(-24, -80), new Vector2(158, 158));
         Image(radar, new Color(0.17f, 0.4f, 0.45f, 0.94f), circle);
@@ -73,6 +84,7 @@ public sealed class ParkourHud
         map.texture = radarTexture;
         map.raycastTarget = false;
         Vector2 center = Vector2.one * 0.5f;
+        Label("Arah Pemain", radar, "▲", 11, Paper, center, center, new Vector2(0, 10), new Vector2(16, 16), true).alignment = TextAlignmentOptions.Center;
         Image(Rect("Outline Penanda Pemain", radar, center, center, Vector2.zero, new Vector2(13, 13)), Paper, circle);
         Image(Rect("Penanda Pemain", radar, center, center, Vector2.zero, new Vector2(9, 9)), new Color(1f, 0.29f, 0.31f), circle);
 
@@ -82,12 +94,16 @@ public sealed class ParkourHud
         var bottom = new Vector2(0.5f, 0f);
         var notice = Rect("Status", safe, bottom, bottom, new Vector2(0, 45), new Vector2(550, 40));
         Image(notice, Ink);
+        noticeGroup = notice.gameObject.AddComponent<CanvasGroup>();
+        noticeGroup.alpha = 0f;
+        noticeGroup.blocksRaycasts = false;
+        noticeGroup.interactable = false;
         noticeLabel = Label("Notifikasi", notice, "", 18, Paper, center, center, Vector2.zero, new Vector2(532, 34), true);
         noticeLabel.alignment = TextAlignmentOptions.Center;
         SetNotice(string.Empty);
 
-        desktopHint = Label("Petunjuk Desktop", safe, "Klik kanan untuk melihat   •   H bantuan   •   R restart",
-            15, Paper, bottom, bottom, new Vector2(0, 17), new Vector2(560, 20));
+        desktopHint = Label("Petunjuk Desktop", safe, "Klik kanan melihat   •   V kamera 1P/3P   •   H bantuan   •   R restart",
+            15, Paper, bottom, bottom, new Vector2(0, 17), new Vector2(640, 20));
         desktopHint.alignment = TextAlignmentOptions.Center;
         var outline = desktopHint.gameObject.AddComponent<Shadow>();
         outline.effectColor = Color.black;
@@ -113,7 +129,8 @@ public sealed class ParkourHud
         Label("Instruksi", helpPanel,
             "Kumpulkan 4 koin untuk membuka portal di rooftop tertinggi.\n\n" +
             "HP   Joystick untuk bergerak, tombol Lompat, geser sisi kanan untuk melihat.\n" +
-            "PC   WASD bergerak, Shift lari, Spasi lompat. Klik kanan untuk mengunci mouse, Esc untuk melepas.\n\n" +
+            "PC   WASD bergerak, Shift lari, Spasi lompat, V ganti kamera 1P/3P.\n" +
+            "Klik kanan untuk mengunci mouse, Esc untuk melepas.\n\n" +
             "Radar   Titik merah = kamu. Titik kuning = koin.\n" +
             "Tunggu platform bergerak dan injak bounce pad untuk naik.",
             19, Paper, left, left, new Vector2(32, -76), new Vector2(566, 215)).alignment = TextAlignmentOptions.TopLeft;
@@ -122,6 +139,12 @@ public sealed class ParkourHud
         var victoryPanel = Modal("Hasil", "Level selesai", new Vector2(420, 284), out victory);
         resultsLabel = Label("Statistik Akhir", victoryPanel, "", 24, Paper, left, left, new Vector2(32, -87), new Vector2(356, 112));
         Button("Main lagi", victoryPanel, Vector2.right, Vector2.right, new Vector2(-28, 24), new Vector2(134, 43), run.Restart);
+
+        var flashRect = Rect("Flash Respawn", canvas.transform);
+        Stretch(flashRect);
+        respawnFlash = Image(flashRect, new Color(0.08f, 0.25f, 0.30f, 0f));
+        respawnFlash.gameObject.SetActive(false);
+
         UpdateInputMode();
     }
 
@@ -150,14 +173,61 @@ public sealed class ParkourHud
 
     public void SetNotice(string text)
     {
-        if (noticeLabel.text != text) noticeLabel.text = text;
-        noticeLabel.transform.parent.gameObject.SetActive(text.Length != 0);
+        if (text.Length != 0 && noticeLabel.text != text)
+            noticeLabel.text = text;
+        targetNoticeAlpha = text.Length != 0 ? 1f : 0f;
+        if (targetNoticeAlpha > 0f)
+            noticeGroup.gameObject.SetActive(true);
     }
 
-    public void UpdateTime(string text)
+    public void TriggerRespawnFlash()
     {
-        string label = "WAKTU   " + text;
-        if (timeLabel.text != label) timeLabel.text = label;
+        flashAlpha = 0.72f;
+        respawnFlash.gameObject.SetActive(true);
+        respawnFlash.color = new Color(0.08f, 0.28f, 0.34f, flashAlpha);
+    }
+
+    public void TickAnimations(float deltaTime)
+    {
+        float dt = Mathf.Min(deltaTime, 0.05f);
+        if (!Mathf.Approximately(noticeGroup.alpha, targetNoticeAlpha))
+        {
+            noticeGroup.alpha = Mathf.MoveTowards(noticeGroup.alpha, targetNoticeAlpha, dt * 6f);
+            if (noticeGroup.alpha <= 0.001f && targetNoticeAlpha <= 0f)
+                noticeGroup.gameObject.SetActive(false);
+        }
+
+        if (flashAlpha > 0f)
+        {
+            flashAlpha = Mathf.MoveTowards(flashAlpha, 0f, dt * 2.1f);
+            respawnFlash.color = new Color(0.08f, 0.28f, 0.34f, flashAlpha);
+            if (flashAlpha <= 0.001f)
+                respawnFlash.gameObject.SetActive(false);
+        }
+    }
+
+    public void UpdateTime(int wholeSeconds)
+    {
+        timeLabel.SetText("WAKTU   {0:00}:{1:00}", wholeSeconds / 60, wholeSeconds % 60);
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        if (boundPlayer != null)
+            boundPlayer.CameraModeChanged -= OnCameraModeChanged;
+        if (circle != null)
+        {
+            if (circle.texture != null) Object.Destroy(circle.texture);
+            Object.Destroy(circle);
+        }
+    }
+
+    private void OnCameraModeChanged(bool isThirdPerson)
+    {
+        if (cameraModeLabel != null)
+            cameraModeLabel.text = isThirdPerson ? "3P" : "1P";
     }
 
     private RectTransform Modal(string name, string title, Vector2 size, out GameObject overlay)
@@ -175,17 +245,25 @@ public sealed class ParkourHud
         return panel;
     }
 
-    private void Button(string text, Transform parent, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size, UnityAction action)
+    private TMP_Text Button(string text, Transform parent, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size, UnityAction action)
     {
         var rect = Rect(text, parent, anchor, pivot, position, size);
         var image = Image(rect, Ink);
         image.raycastTarget = true;
         var button = rect.gameObject.AddComponent<Button>();
         button.targetGraphic = image;
+        var colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(1.25f, 1.35f, 1.4f, 1f);
+        colors.pressedColor = new Color(0.7f, 0.85f, 0.9f, 1f);
+        colors.selectedColor = colors.highlightedColor;
+        button.colors = colors;
         button.navigation = new Navigation { mode = Navigation.Mode.None };
         button.onClick.AddListener(action);
         Vector2 center = Vector2.one * 0.5f;
-        Label("Teks", rect, text, 18, Paper, center, center, Vector2.zero, size, true).alignment = TextAlignmentOptions.Center;
+        var label = Label("Teks", rect, text, 18, Paper, center, center, Vector2.zero, size, true);
+        label.alignment = TextAlignmentOptions.Center;
+        return label;
     }
 
     private TextMeshProUGUI Label(string name, Transform parent, string text, float size, Color color,
@@ -243,14 +321,15 @@ public sealed class ParkourHud
 
     private static Sprite CreateCircle()
     {
-        const int size = 96;
+        const int size = 256;
         var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
         var pixels = new Color32[size * size];
+        float half = size * 0.5f;
         for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++)
         {
-            float distance = new Vector2(x + 0.5f - size / 2f, y + 0.5f - size / 2f).magnitude;
-            pixels[y * size + x] = new Color32(255, 255, 255, (byte)(255f * Mathf.Clamp01(size / 2f - 0.8f - distance)));
+            float distance = new Vector2(x + 0.5f - half, y + 0.5f - half).magnitude;
+            pixels[y * size + x] = new Color32(255, 255, 255, (byte)(255f * Mathf.Clamp01(half - 1.5f - distance)));
         }
 
         texture.SetPixels32(pixels);

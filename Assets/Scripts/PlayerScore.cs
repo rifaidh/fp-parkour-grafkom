@@ -12,6 +12,15 @@ public sealed class PlayerScore : MonoBehaviour
     public bool HasAllCoins => TotalCollectibles > 0 && Collected == TotalCollectibles;
     public event Action<Vector3> CoinCollected;
 
+    private bool initialized;
+
+    public void Initialize(int totalCollectibles)
+    {
+        TotalCollectibles = totalCollectibles;
+        initialized = true;
+        UpdateLabel();
+    }
+
     public void BindLabel(TMP_Text label)
     {
         scoreLabel = label;
@@ -20,10 +29,13 @@ public sealed class PlayerScore : MonoBehaviour
 
     private void Awake()
     {
-        foreach (var collectible in FindObjectsByType<ScoreCollectible>())
+        if (!initialized)
         {
-            if (collectible.gameObject.scene == gameObject.scene)
-                TotalCollectibles++;
+            foreach (var collectible in FindObjectsByType<ScoreCollectible>())
+            {
+                if (collectible.gameObject.scene == gameObject.scene)
+                    TotalCollectibles++;
+            }
         }
 
         UpdateLabel();
@@ -45,6 +57,6 @@ public sealed class PlayerScore : MonoBehaviour
     private void UpdateLabel()
     {
         if (scoreLabel != null)
-            scoreLabel.text = $"SKOR  {Score:000}\nKOLEKTIBEL  {Collected}/{TotalCollectibles}";
+            scoreLabel.SetText("SKOR  {0:000}\nKOLEKTIBEL  {1}/{2}", Score, Collected, TotalCollectibles);
     }
 }

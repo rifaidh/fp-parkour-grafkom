@@ -16,6 +16,7 @@ Shader "Parkour/Soft Particles"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             TEXTURE2D(_BaseMap);
@@ -33,6 +34,7 @@ Shader "Parkour/Soft Particles"
                 float4 positionCS : SV_POSITION;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
+                half fogFactor : TEXCOORD1;
             };
 
             Varyings Vert(Attributes input)
@@ -41,12 +43,16 @@ Shader "Parkour/Soft Particles"
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 output.color = input.color;
                 output.uv = input.uv;
+                output.fogFactor = ComputeFogFactor(output.positionCS.z);
                 return output;
             }
 
             half4 Frag(Varyings input) : SV_Target
             {
-                return SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * input.color;
+                half4 col = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * input.color;
+                clip(col.a - 0.004h);
+                col.rgb = MixFog(col.rgb, input.fogFactor);
+                return col;
             }
             ENDHLSL
         }
