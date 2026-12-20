@@ -17,36 +17,38 @@ public sealed partial class ParkourLevel
     private static readonly int MetallicId = Shader.PropertyToID("_Metallic");
     private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
     private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+    private static readonly int WindowLitColorId = Shader.PropertyToID("_WindowLitColor");
+    private static readonly int WindowCoolColorId = Shader.PropertyToID("_WindowCoolColor");
 
     private Material originalSkybox;
 
-    private void SetupAtmosphere()
+    private void SetupAtmosphere(ParkourLevelTheme theme)
     {
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogColor = new Color(0.66f, 0.76f, 0.82f);
-        RenderSettings.fogDensity = 0.013f;
+        RenderSettings.fogColor = theme.FogColor;
+        RenderSettings.fogDensity = theme.FogDensity;
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(0.62f, 0.75f, 0.88f);
-        RenderSettings.ambientEquatorColor = new Color(0.31f, 0.44f, 0.53f);
-        RenderSettings.ambientGroundColor = new Color(0.16f, 0.24f, 0.32f);
-        RenderSettings.reflectionIntensity = 0.7f;
+        RenderSettings.ambientSkyColor = theme.AmbientSky;
+        RenderSettings.ambientEquatorColor = theme.AmbientEquator;
+        RenderSettings.ambientGroundColor = theme.AmbientGround;
+        RenderSettings.reflectionIntensity = 0.72f;
 
         var sun = Node("Matahari", transform, Vector3.zero).gameObject.AddComponent<Light>();
         sun.type = LightType.Directional;
-        sun.color = new Color(1f, 0.92f, 0.8f);
-        sun.intensity = 1.45f;
+        sun.color = theme.SunColor;
+        sun.intensity = theme.SunIntensity;
         sun.shadows = LightShadows.Soft;
-        sun.shadowStrength = 0.81f;
-        sun.transform.rotation = Quaternion.Euler(44f, -38f, 0);
+        sun.shadowStrength = 0.80f;
+        sun.transform.rotation = Quaternion.Euler(theme.SunEuler);
         RenderSettings.sun = sun;
 
         if (RenderSettings.skybox != null)
         {
             originalSkybox = RenderSettings.skybox;
             var sky = Own(new Material(originalSkybox));
-            sky.SetColor(SkyTintId, new Color(0.53f, 0.69f, 0.80f));
-            sky.SetColor(GroundColorId, new Color(0.52f, 0.61f, 0.70f));
+            sky.SetColor(SkyTintId, theme.SkyTint);
+            sky.SetColor(GroundColorId, theme.GroundColor);
             sky.SetFloat(AtmosphereThicknessId, 0.96f);
             sky.SetFloat(ExposureId, 1.05f);
             RenderSettings.skybox = sky;
@@ -231,10 +233,13 @@ public sealed partial class ParkourLevel
         return Own(new Material(shader) { name = "Energi Portal" });
     }
 
-    private Material CreateSkylineWindowMaterial()
+    private Material CreateSkylineWindowMaterial(ParkourLevelTheme theme)
     {
         var shader = Shader.Find("Parkour/Skyscraper Windows");
         if (shader == null) return null;
-        return Own(new Material(shader) { name = "Jendela Skyline", enableInstancing = true });
+        var mat = Own(new Material(shader) { name = "Jendela Skyline", enableInstancing = true });
+        mat.SetColor(WindowLitColorId, theme.WindowLitColor);
+        mat.SetColor(WindowCoolColorId, theme.WindowCoolColor);
+        return mat;
     }
 }

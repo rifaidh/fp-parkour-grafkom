@@ -12,6 +12,8 @@ public sealed class ParkourRun : MonoBehaviour
     public float FallHeight { private get; set; } = -20f;
     public Camera RadarCamera { private get; set; }
     public Material PortalEnergyMaterial { private get; set; }
+    public int LevelNumber { get; set; } = 1;
+    public string LevelTitle { get; set; } = "PAGI BETONAN";
 
     private static readonly int GateOpen = Animator.StringToHash("Open");
     private static readonly int ActiveAmountId = Shader.PropertyToID("_ActiveAmount");
@@ -37,7 +39,7 @@ public sealed class ParkourRun : MonoBehaviour
     {
         checkpoint = InitialSpawn;
         score.CoinCollected += OnCoinCollected;
-        ShowMessage("Kumpulkan 4 koin untuk membuka portal.", 5f);
+        ShowMessage($"LV {LevelNumber:00} · {LevelTitle} — Kumpulkan {score.TotalCollectibles} koin.", 4.5f);
     }
 
     private void Update()
@@ -133,7 +135,9 @@ public sealed class ParkourRun : MonoBehaviour
         player.SetControlsPaused(true);
         if (RadarCamera != null) RadarCamera.enabled = false;
         PlayerController.SetCursorLocked(false);
-        Hud.ShowVictory($"Skor {score.Score}\nKolektibel {score.Collected}/{score.TotalCollectibles}\nWaktu {FormatTime(elapsed)}");
+        bool hasNext = LevelNumber < ParkourLevelCatalog.MaxLevel;
+        string summary = $"Level {LevelNumber:00} · {LevelTitle}\nSkor {score.Score}\nKolektibel {score.Collected}/{score.TotalCollectibles}\nWaktu {FormatTime(elapsed)}";
+        Hud.ShowVictory(summary, hasNext);
     }
 
     public void Restart()
@@ -141,6 +145,20 @@ public sealed class ParkourRun : MonoBehaviour
         Time.timeScale = 1f;
         PlayerController.SetCursorLocked(false);
         score.RestartLevel();
+    }
+
+    public void LoadLevel(int level)
+    {
+        ParkourLevelCatalog.SetLevel(level);
+        Time.timeScale = 1f;
+        PlayerController.SetCursorLocked(false);
+        score.RestartLevel();
+    }
+
+    public void NextLevel()
+    {
+        int next = LevelNumber < ParkourLevelCatalog.MaxLevel ? LevelNumber + 1 : 1;
+        LoadLevel(next);
     }
 
     private void OnCoinCollected(Vector3 position)

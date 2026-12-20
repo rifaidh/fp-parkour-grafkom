@@ -6,6 +6,12 @@ public sealed class ParkourSweeper : MonoBehaviour
     [SerializeField] private float degreesPerSecond = 72f;
     private Rigidbody body;
 
+    public float DegreesPerSecond
+    {
+        get => degreesPerSecond;
+        set => degreesPerSecond = value;
+    }
+
     private void Awake()
     {
         body = GetComponent<Rigidbody>();

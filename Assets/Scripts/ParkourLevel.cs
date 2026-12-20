@@ -35,6 +35,11 @@ public sealed partial class ParkourLevel : MonoBehaviour
     private Material sparkMaterial;
     private Material portalEnergyMaterial;
     private Material skylineWindowMaterial;
+    private Material roofSurfaceMaterial;
+    private AmbientWorldMotion ambientMotion;
+    private ParkourLevelTheme activeTheme;
+    private GameObject[] activeCoins = System.Array.Empty<GameObject>();
+    private Transform[] activeRooftops = System.Array.Empty<Transform>();
     private int radarLayer;
 
     private static Mesh cubeMesh;
@@ -50,35 +55,56 @@ public sealed partial class ParkourLevel : MonoBehaviour
             return;
         }
 
+        int currentLevel = ParkourLevelCatalog.CurrentLevel;
+        activeTheme = ParkourLevelCatalog.GetTheme(currentLevel);
+        ambientMotion = gameObject.AddComponent<AmbientWorldMotion>();
+
         radarLayer = LayerMask.NameToLayer("Minimap");
-        steel = Surface("Baja", new Color(0.09f, 0.17f, 0.22f), 0.48f, 0.48f);
-        trim = Surface("Trim Beton", new Color(0.45f, 0.59f, 0.64f), 0.12f, 0.25f);
-        amber = Surface("Penanda Amber", new Color(1f, 0.55f, 0.12f), 0.17f, 0.44f, true);
-        mint = Surface("Penanda Toska", Teal, 0.18f, 0.55f, true);
+        steel = Surface("Baja", activeTheme.SteelColor, 0.48f, 0.48f);
+        trim = Surface("Trim Beton", activeTheme.TrimColor, 0.12f, 0.25f);
+        amber = Surface("Penanda Amber", activeTheme.AccentPrimary, 0.17f, 0.44f, true);
+        mint = Surface("Penanda Toska", activeTheme.AccentSecondary, 0.18f, 0.55f, true);
+        roofSurfaceMaterial = Surface("Permukaan Atap", activeTheme.RoofSurfaceColor, 0.08f, 0.28f);
         mapRoof = Flat("Atap Radar", new Color(0.19f, 0.33f, 0.4f));
         mapCoin = Flat("Koin Radar", new Color(1f, 0.84f, 0.16f));
-        mapPlatform = Flat("Platform Radar", Teal);
+        mapPlatform = Flat("Platform Radar", activeTheme.AccentSecondary);
         sparkMaterial = ParticleMaterial("Kilauan", CreateParticleTexture(false));
         portalEnergyMaterial = CreatePortalEnergyMaterial();
-        skylineWindowMaterial = CreateSkylineWindowMaterial();
+        skylineWindowMaterial = CreateSkylineWindowMaterial(activeTheme);
 
-        SetupAtmosphere();
-        BuildCity();
+        SetupAtmosphere(activeTheme);
+        BuildCity(currentLevel);
+        BuildAmbientDrones();
 
-        string[] names = { "MULAI", "PALANG", "BOUNCE", "PORTAL" };
-        for (int index = 0; index < rooftops.Length; index++)
-            DecorateRoof(rooftops[index], index, names[index]);
+        Animator gate;
+        ParticleSystem aura;
+        Light portalLight;
+        Transform start;
 
-        BuildCoins();
-        BuildSweeper(rooftops[1]);
-        BuildPlatform(rooftops[1], rooftops[2]);
-        BuildBouncePad(rooftops[2]);
-        BuildCheckpoints();
-        MakeTrigger("Fall Kill Zone", transform, new Vector3(0f, FallHeight - 1f, 27f),
-            new Vector3(300f, 2f, 330f), ParkourTrigger.Action.Fall);
+        if (currentLevel == 1)
+        {
+            activeRooftops = rooftops;
+            activeCoins = coins ?? System.Array.Empty<GameObject>();
+            string[] names = { "MULAI", "PALANG", "BOUNCE", "PORTAL" };
+            for (int index = 0; index < activeRooftops.Length; index++)
+                DecorateRoof(activeRooftops[index], index, names[index]);
 
-        var gate = BuildPortal(rooftops[3], out var aura, out var portalLight);
-        var start = Node("Titik Mulai", rooftops[0], new Vector3(0f, RoofHeight + 0.08f, -4.6f));
+            BuildCoins(activeCoins);
+            BuildSweeper(activeRooftops[1], activeTheme.SweeperSpeed);
+            BuildPlatform(activeRooftops[1], activeRooftops[2], activeTheme.PlatformSpeed, activeTheme.PlatformWait);
+            BuildBouncePad(activeRooftops[2]);
+            BuildCheckpoints(activeRooftops, 1, 2);
+            gate = BuildPortal(activeRooftops[3], out aura, out portalLight);
+            start = Node("Titik Mulai", activeRooftops[0], new Vector3(0f, RoofHeight + 0.08f, -4.6f));
+        }
+        else
+        {
+            BuildProceduralLevel(currentLevel, activeTheme, out gate, out aura, out portalLight, out start);
+        }
+
+        MakeTrigger("Fall Kill Zone", transform, new Vector3(0f, FallHeight - 1f, 45f),
+            new Vector3(360f, 2f, 420f), ParkourTrigger.Action.Fall);
+
         var player = new GameObject("Player");
         player.SetActive(false);
         player.tag = "Player";
@@ -94,7 +120,7 @@ public sealed partial class ParkourLevel : MonoBehaviour
         Camera camera = Node("Main Camera", player.transform, new Vector3(0, 1.61f, 0)).gameObject.AddComponent<Camera>();
         camera.tag = "MainCamera";
         camera.nearClipPlane = 0.04f;
-        camera.farClipPlane = 175f;
+        camera.farClipPlane = 210f;
         camera.fieldOfView = 72f;
         camera.cullingMask &= ~(1 << radarLayer);
         camera.gameObject.AddComponent<AudioListener>();
@@ -102,8 +128,10 @@ public sealed partial class ParkourLevel : MonoBehaviour
         var movement = player.AddComponent<PlayerController>();
         BuildPlayerAvatar(player.transform, movement);
         var score = player.AddComponent<PlayerScore>();
-        score.Initialize(coins != null ? coins.Length : 0);
+        score.Initialize(activeCoins.Length);
         var run = player.AddComponent<ParkourRun>();
+        run.LevelNumber = currentLevel;
+        run.LevelTitle = activeTheme.Title;
         run.InitialSpawn = start;
         run.FallHeight = FallHeight;
         run.Gate = gate;
@@ -112,13 +140,13 @@ public sealed partial class ParkourLevel : MonoBehaviour
         run.PortalEnergyMaterial = portalEnergyMaterial;
         run.CoinSparkles = BuildCoinSparkles();
 
-        var radar = Node("Minimap Camera", transform, new Vector3(start.position.x, 37f, start.position.z)).gameObject.AddComponent<Camera>();
+        var radar = Node("Minimap Camera", transform, new Vector3(start.position.x, 42f, start.position.z)).gameObject.AddComponent<Camera>();
         radar.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
         radar.depth = -2;
         radar.orthographic = true;
-        radar.orthographicSize = 20f;
+        radar.orthographicSize = 22f;
         radar.nearClipPlane = 0.1f;
-        radar.farClipPlane = 35f;
+        radar.farClipPlane = 45f;
         radar.clearFlags = CameraClearFlags.SolidColor;
         radar.backgroundColor = new Color(0.035f, 0.085f, 0.12f);
         radar.cullingMask = 1 << radarLayer;
@@ -170,23 +198,23 @@ public sealed partial class ParkourLevel : MonoBehaviour
         movement.BindAvatar(avatar, leftLeg, rightLeg, leftArm, rightArm);
     }
 
-    private void BuildCity()
+    private void BuildCity(int levelSeedOffset)
     {
         var city = Node("Skyline", transform, Vector3.zero);
-        var random = new System.Random(841);
-        for (int row = 0; row < 7; row++)
-        for (int lane = -3; lane <= 3; lane++)
+        var random = new System.Random(841 + levelSeedOffset * 97);
+        for (int row = 0; row < 8; row++)
+        for (int lane = -4; lane <= 4; lane++)
         {
-            if (lane == 0 && row > 0 && row < 6) continue;
-            float x = lane * 19f + (float)random.NextDouble() * 7f;
-            float z = row * 18f - 22f + (float)random.NextDouble() * 8f;
-            float height = -7f - (float)random.NextDouble() * 27f;
+            if (Mathf.Abs(lane) <= 1 && row >= 0 && row < 6) continue;
+            float x = lane * 20f + (float)random.NextDouble() * 7f;
+            float z = row * 19f - 22f + (float)random.NextDouble() * 8f;
+            float height = -7f - (float)random.NextDouble() * 28f;
             var tower = Instantiate(buildingPrefab, city);
             tower.name = "Menara Skyline";
             tower.transform.localPosition = new Vector3(x, height, z);
             tower.transform.localRotation = Quaternion.Euler(0, lane * 3f, 0);
-            float width = 0.64f + (float)random.NextDouble() * 0.54f;
-            tower.transform.localScale = new Vector3(width, 0.75f, width);
+            float width = 0.68f + (float)random.NextDouble() * 0.54f;
+            tower.transform.localScale = new Vector3(width, 0.78f, width);
             foreach (var collider in tower.GetComponentsInChildren<Collider>())
                 collider.enabled = false;
             if (skylineWindowMaterial != null)
@@ -195,8 +223,183 @@ public sealed partial class ParkourLevel : MonoBehaviour
                     renderer.sharedMaterial = skylineWindowMaterial;
             }
             if (row % 2 == 0)
+            {
                 Box("Penthouse", tower.transform, new Vector3(-2.5f, 1.6f, 1f), new Vector3(5f, 2.2f, 4f), steel);
+                if (lane % 2 == 0)
+                {
+                    // Tall skyline mast with pulsing aviation warning beacon
+                    Box("Antena", tower.transform, new Vector3(1.5f, 4.2f, -1f), new Vector3(0.28f, 6.5f, 0.28f), steel);
+                    var lamp = Point("Beacon Antena", tower.transform, new Vector3(1.5f, 7.6f, -1f), activeTheme.AccentPrimary, 2.2f, 10f);
+                    ambientMotion.RegisterBeacon(lamp, 2.2f, 1.8f + (float)random.NextDouble() * 1.2f, (float)random.NextDouble() * 6.28f);
+                }
+            }
         }
+    }
+
+    private void BuildAmbientDrones()
+    {
+        var group = Node("Drones", transform, Vector3.zero);
+        for (int i = 0; i < 3; i++)
+        {
+            var drone = Node($"Sky Drone {i + 1}", group, Vector3.zero);
+            Box("Rangka Drone", drone, Vector3.zero, new Vector3(0.75f, 0.16f, 1.15f), steel);
+            Box("Lampu Depan", drone, new Vector3(0f, 0f, 0.60f), new Vector3(0.45f, 0.08f, 0.06f), mint);
+            Box("Lampu Belakang", drone, new Vector3(0f, 0f, -0.60f), new Vector3(0.35f, 0.08f, 0.06f), amber);
+            float altitude = 11f + i * 5.5f;
+            float rx = 20f + i * 9f;
+            float rz = 26f + i * 11f;
+            ambientMotion.RegisterDrone(drone, new Vector3((i - 1) * 8f, altitude, 28f + i * 14f), rx, rz, 0.14f + i * 0.04f, i * 2.1f, 0.9f);
+        }
+    }
+
+    private void BuildProceduralLevel(int level, ParkourLevelTheme theme,
+        out Animator gate, out ParticleSystem aura, out Light portalLight, out Transform start)
+    {
+        // Hide Level 1 scene rooftops & coins without destroying them
+        foreach (var r in rooftops)
+            if (r != null) r.gameObject.SetActive(false);
+        GameObject coinTemplate = null;
+        if (coins != null)
+        {
+            foreach (var c in coins)
+            {
+                if (c != null)
+                {
+                    if (coinTemplate == null) coinTemplate = c;
+                    c.SetActive(false);
+                }
+            }
+        }
+
+        var levelRoot = Node($"Level {level:00} - {theme.Title}", transform, Vector3.zero);
+
+        Vector3[] positions;
+        string[] labels;
+        int[] sweeperIndices;
+        int[] bounceIndices;
+        int[] platformPairs; // pairs: fromIdx, toIdx
+        int[] checkpointIndices;
+
+        switch (level)
+        {
+            case 2:
+                positions = new[]
+                {
+                    new Vector3(0f, 0f, 0f),
+                    new Vector3(0f, 0.6f, 16.2f),
+                    new Vector3(0f, 0.8f, 39.2f),
+                    new Vector3(0f, 5.2f, 55.2f),
+                    new Vector3(0f, 5.2f, 71.2f)
+                };
+                labels = new[] { "MULAI", "PALANG", "PLATFORM", "BOUNCE", "PORTAL" };
+                sweeperIndices = new[] { 1, 3 };
+                bounceIndices = new[] { 2 };
+                platformPairs = new[] { 1, 2 };
+                checkpointIndices = new[] { 2, 3 };
+                break;
+
+            case 3:
+                positions = new[]
+                {
+                    new Vector3(0f, 0f, 0f),
+                    new Vector3(-7.5f, 0.5f, 16.0f),
+                    new Vector3(7.5f, 1.0f, 34.0f),
+                    new Vector3(0f, 5.8f, 52.0f),
+                    new Vector3(0f, 10.6f, 68.2f)
+                };
+                labels = new[] { "MULAI", "MIRING", "SENJA", "BOUNCE", "PORTAL" };
+                sweeperIndices = new[] { 1, 2, 3 };
+                bounceIndices = new[] { 2, 3 };
+                platformPairs = new[] { 0, 1 };
+                checkpointIndices = new[] { 2, 3 };
+                break;
+
+            case 4:
+                positions = new[]
+                {
+                    new Vector3(0f, 0f, 0f),
+                    new Vector3(8f, 0.5f, 17f),
+                    new Vector3(-8f, 0.9f, 38f),
+                    new Vector3(0f, 5.6f, 54f),
+                    new Vector3(8f, 5.8f, 75f),
+                    new Vector3(0f, 10.4f, 92f)
+                };
+                labels = new[] { "MULAI", "ZIG-ZAG", "CROSSING", "BOUNCE", "DUAL", "PORTAL" };
+                sweeperIndices = new[] { 1, 4 };
+                bounceIndices = new[] { 2, 4 };
+                platformPairs = new[] { 1, 2, 3, 4 };
+                checkpointIndices = new[] { 2, 4 };
+                break;
+
+            default: // Level 5
+                positions = new[]
+                {
+                    new Vector3(0f, 0f, 0f),
+                    new Vector3(-9f, 0.6f, 17f),
+                    new Vector3(9f, 1.2f, 38f),
+                    new Vector3(0f, 6.0f, 56f),
+                    new Vector3(0f, 6.4f, 79f),
+                    new Vector3(0f, 11.4f, 96f)
+                };
+                labels = new[] { "MULAI", "SPRINT", "GAUNTLET", "ORBIT", "PUNCAK", "PORTAL" };
+                sweeperIndices = new[] { 1, 2, 3, 4 };
+                bounceIndices = new[] { 2, 4 };
+                platformPairs = new[] { 0, 1, 3, 4 };
+                checkpointIndices = new[] { 2, 3, 4 };
+                break;
+        }
+
+        activeRooftops = new Transform[positions.Length];
+        var coinList = new System.Collections.Generic.List<GameObject>();
+
+        for (int i = 0; i < positions.Length; i++)
+        {
+            var roof = CreateProceduralRoof($"Rooftop {i + 1:00}", levelRoot, positions[i]);
+            activeRooftops[i] = roof;
+            DecorateRoof(roof, i, labels[i]);
+
+            // Place a coin on every rooftop except the very last (or put one right before the portal)
+            if (coinTemplate != null)
+            {
+                var c = Instantiate(coinTemplate, roof);
+                c.name = $"Coin {i + 1:00}";
+                float coinZ = (i == positions.Length - 1) ? -2.2f : (i == 0 ? 1.5f : 0.2f);
+                float coinX = (i % 2 == 0) ? 0f : (i % 4 == 1 ? -1.4f : 1.4f);
+                c.transform.localPosition = new Vector3(coinX, RoofHeight + 1.15f, coinZ);
+                c.SetActive(true);
+                coinList.Add(c);
+            }
+        }
+
+        activeCoins = coinList.ToArray();
+        BuildCoins(activeCoins);
+
+        foreach (int idx in sweeperIndices)
+            if (idx < activeRooftops.Length)
+                BuildSweeper(activeRooftops[idx], theme.SweeperSpeed + idx * 5f);
+
+        for (int p = 0; p + 1 < platformPairs.Length; p += 2)
+            BuildPlatform(activeRooftops[platformPairs[p]], activeRooftops[platformPairs[p + 1]], theme.PlatformSpeed, theme.PlatformWait);
+
+        foreach (int idx in bounceIndices)
+            if (idx < activeRooftops.Length)
+                BuildBouncePad(activeRooftops[idx]);
+
+        BuildCheckpoints(activeRooftops, checkpointIndices);
+
+        gate = BuildPortal(activeRooftops[activeRooftops.Length - 1], out aura, out portalLight);
+        start = Node("Titik Mulai", activeRooftops[0], new Vector3(0f, RoofHeight + 0.08f, -4.4f));
+    }
+
+    private Transform CreateProceduralRoof(string name, Transform parent, Vector3 position)
+    {
+        var roof = Node(name, parent, position);
+        // Main walkable slab (top surface at local y = RoofHeight = 0.5f)
+        Box("Dek Atap", roof, new Vector3(0f, 0f, 0f), new Vector3(12f, 1.0f, 12f), roofSurfaceMaterial, true);
+        // Tall skyscraper shaft extending into the cloud floor
+        Box("Struktur Menara", roof, new Vector3(0f, -16f, 0f), new Vector3(11.6f, 31f, 11.6f),
+            skylineWindowMaterial != null ? skylineWindowMaterial : steel, false);
+        return roof;
     }
 
     private void DecorateRoof(Transform roof, int index, string zone)
@@ -223,8 +426,14 @@ public sealed partial class ParkourLevel : MonoBehaviour
         for (int edge = -1; edge <= 1; edge += 2)
             Box("Lis Fasad", details, new Vector3(0, -0.6f, 6.06f * edge), new Vector3(12.1f, 0.48f, 0.28f), trim);
 
-        AddVent(details, new Vector3(index == 1 ? -4.65f : 4.2f, RoofHeight, index == 0 ? -2.4f : 3.3f));
-        AddVent(details, new Vector3(index == 1 ? 4.65f : -4.4f, RoofHeight, -1.8f));
+        AddVent(details, roof, new Vector3(index == 1 ? -4.65f : 4.2f, RoofHeight, index == 0 ? -2.4f : 3.3f));
+        AddVent(details, roof, new Vector3(index == 1 ? 4.65f : -4.4f, RoofHeight, -1.8f));
+
+        // Subtle rooftop antenna beacon for silhouette depth
+        var mast = Node("Antena Atap", roof, new Vector3(4.9f, RoofHeight, -4.9f));
+        Box("Tiang Antena", mast, new Vector3(0f, 1.8f, 0f), new Vector3(0.08f, 3.6f, 0.08f), steel);
+        var mastLight = Point("Beacon Atap", mast, new Vector3(0f, 3.7f, 0f), activeTheme.AccentPrimary, 1.4f, 5.5f);
+        ambientMotion.RegisterBeacon(mastLight, 1.4f, 2.4f, index * 1.1f);
 
         for (int mark = -1; mark <= 1; mark += 2)
         {
@@ -238,7 +447,7 @@ public sealed partial class ParkourLevel : MonoBehaviour
         StaticBatchingUtility.Combine(details.gameObject);
     }
 
-    private void AddVent(Transform parent, Vector3 place)
+    private void AddVent(Transform parent, Transform dynamicParent, Vector3 place)
     {
         var vent = Node("Unit Ventilasi", parent, place);
         Box("Kaki Ventilasi", vent, new Vector3(0, 0.10f, 0), new Vector3(1.22f, 0.20f, 1.72f), steel, true);
@@ -247,12 +456,22 @@ public sealed partial class ParkourLevel : MonoBehaviour
             Box("Kisi Udara", vent, new Vector3(0, 0.36f + row * 0.105f, -0.98f), new Vector3(1.02f, 0.05f, 0.025f), steel);
         Cylinder("Tutup Kipas", vent, new Vector3(0, 1.02f, -0.44f), new Vector3(0.84f, 0.035f, 0.84f), steel);
         Cylinder("Tutup Kipas", vent, new Vector3(0, 1.02f, 0.44f), new Vector3(0.84f, 0.035f, 0.84f), steel);
+
+        // Spinning fan blades kept outside static batching
+        for (int side = -1; side <= 1; side += 2)
+        {
+            var fan = Node("Kipas AC", dynamicParent, place + new Vector3(0f, 1.05f, side * 0.44f));
+            Box("Bilah 1", fan, Vector3.zero, new Vector3(0.72f, 0.025f, 0.10f), trim);
+            Box("Bilah 2", fan, Vector3.zero, new Vector3(0.10f, 0.025f, 0.72f), trim);
+            ambientMotion.RegisterFan(fan, side > 0 ? 185f : -145f);
+        }
     }
 
-    private void BuildCoins()
+    private void BuildCoins(GameObject[] targetCoins)
     {
-        foreach (var coin in coins)
+        foreach (var coin in targetCoins)
         {
+            if (coin == null) continue;
             coin.GetComponentInChildren<ScoreCollectible>().BindRoot(coin);
             Kinematic(coin);
 
@@ -278,7 +497,7 @@ public sealed partial class ParkourLevel : MonoBehaviour
         }
     }
 
-    private void BuildSweeper(Transform roof)
+    private void BuildSweeper(Transform roof, float speedDegrees)
     {
         var axle = Node("Palang Berputar", roof, new Vector3(0, 1.18f, -0.55f));
         Cylinder("Dudukan Palang", roof, new Vector3(0, 0.78f, -0.55f), new Vector3(0.84f, 0.30f, 0.84f), steel);
@@ -289,16 +508,20 @@ public sealed partial class ParkourLevel : MonoBehaviour
         trigger.isTrigger = true;
         Kinematic(axle.gameObject).interpolation = RigidbodyInterpolation.Interpolate;
         axle.gameObject.AddComponent<ParkourTrigger>().Effect = ParkourTrigger.Action.Hazard;
-        axle.gameObject.AddComponent<ParkourSweeper>();
+        var sweeper = axle.gameObject.AddComponent<ParkourSweeper>();
+        sweeper.DegreesPerSecond = speedDegrees;
 
         for (int band = -4; band <= 4; band++)
             Box("Pita Peringatan", axle, new Vector3(band, 0.005f, 0), new Vector3(0.43f, 0.335f, 0.36f), amber);
     }
 
-    private void BuildPlatform(Transform from, Transform to)
+    private void BuildPlatform(Transform from, Transform to, float speed, float waitTime)
     {
-        var start = Node("Dock A", from, new Vector3(0, 0.26f, 8.85f));
-        var end = Node("Dock B", to, new Vector3(0, 0.26f, -8.85f));
+        Vector3 dir = (to.position - from.position);
+        dir.y = 0f;
+        Vector3 norm = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.forward;
+        var start = Node("Dock A", from, new Vector3(norm.x * 8.4f, 0.26f, norm.z * 8.4f));
+        var end = Node("Dock B", to, new Vector3(-norm.x * 8.4f, 0.26f, -norm.z * 8.4f));
         var platform = Node("Moving Platform", transform, start.position);
         var collider = platform.gameObject.AddComponent<BoxCollider>();
         collider.size = new Vector3(4.25f, 0.47f, 4.85f);
@@ -307,8 +530,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         var movement = platform.gameObject.AddComponent<MovingPlatform>();
         movement.pointA = start;
         movement.pointB = end;
-        movement.speed = 2.65f;
-        movement.waitTime = 2.2f;
+        movement.speed = speed;
+        movement.waitTime = waitTime;
 
         Box("Badan Platform", platform, Vector3.zero, collider.size, steel);
         Box("Permukaan Platform", platform, new Vector3(0, 0.228f, 0), new Vector3(3.9f, 0.029f, 4.45f), trim);
@@ -331,16 +554,18 @@ public sealed partial class ParkourLevel : MonoBehaviour
         Sign(roof, new Vector3(-2.9f, 1.35f, 3.85f), "INJAK BOUNCE PAD");
     }
 
-    private void BuildCheckpoints()
+    private void BuildCheckpoints(Transform[] targetRoofs, params int[] indices)
     {
-        for (int index = 1; index <= 2; index++)
+        for (int i = 0; i < indices.Length; i++)
         {
-            var roof = rooftops[index];
-            float z = index == 1 ? 4.7f : -4.5f;
-            var trigger = MakeTrigger($"Checkpoint {index}", roof, new Vector3(0, 1.05f, z),
+            int roofIdx = indices[i];
+            if (roofIdx < 0 || roofIdx >= targetRoofs.Length) continue;
+            var roof = targetRoofs[roofIdx];
+            float z = (i % 2 == 0) ? 4.4f : -4.4f;
+            var trigger = MakeTrigger($"Checkpoint {i + 1}", roof, new Vector3(0, 1.05f, z),
                 new Vector3(10.3f, 1.1f, 1.35f), ParkourTrigger.Action.Checkpoint);
             trigger.Spawn = Node("Titik Respawn", roof, new Vector3(0, RoofHeight + 0.08f, z - 0.25f));
-            trigger.CheckpointNumber = index;
+            trigger.CheckpointNumber = i + 1;
             Box("Marka Checkpoint", roof, new Vector3(0, 0.522f, z), new Vector3(5.6f, 0.03f, 0.17f), mint);
             Point("Cahaya Checkpoint", roof, new Vector3(0, 1.2f, z), Warm, 1.7f, 4.2f);
         }

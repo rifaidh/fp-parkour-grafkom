@@ -24,6 +24,7 @@ public sealed class ParkourHud : IDisposable
     private readonly TMP_Text resultsLabel;
     private readonly TMP_Text desktopHint;
     private readonly TMP_Text cameraModeLabel;
+    private readonly TMP_Text nextLevelButtonLabel;
     private readonly PlayerController boundPlayer;
     private readonly CanvasGroup noticeGroup;
     private readonly Image respawnFlash;
@@ -60,12 +61,12 @@ public sealed class ParkourHud : IDisposable
 
         Vector2 left = Vector2.up;
         Vector2 right = Vector2.one;
-        var stats = Rect("Skor, Koin dan Timer", safe, left, left, new Vector2(24, -22), new Vector2(218, 133));
+        var stats = Rect("Skor, Koin dan Timer", safe, left, left, new Vector2(24, -22), new Vector2(246, 148));
         Image(stats, Ink);
-        Image(Rect("Aksen HUD", stats, left, left, Vector2.zero, new Vector2(3, 133)), Aqua);
-        Label("Judul", stats, "SKYSCRAPER  PARKOUR", 15, Aqua, left, left, new Vector2(15, -10), new Vector2(196, 23), true);
-        ScoreLabel = Label("Skor dan Kolektibel", stats, "", 21, Paper, left, left, new Vector2(15, -36), new Vector2(194, 55), true);
-        timeLabel = Label("Timer", stats, string.Empty, 17, Mist, left, left, new Vector2(15, -99), new Vector2(192, 24), true);
+        Image(Rect("Aksen HUD", stats, left, left, Vector2.zero, new Vector2(3, 148)), Aqua);
+        Label("Judul", stats, $"LV {run.LevelNumber:00}  ·  {run.LevelTitle}", 14, Aqua, left, left, new Vector2(15, -10), new Vector2(224, 22), true);
+        ScoreLabel = Label("Skor dan Kolektibel", stats, "", 20, Paper, left, left, new Vector2(15, -39), new Vector2(220, 56), true);
+        timeLabel = Label("Timer", stats, string.Empty, 16, Mist, left, left, new Vector2(15, -106), new Vector2(220, 22), true);
         UpdateTime(0);
 
         Button("Restart", safe, right, right, new Vector2(-24, -22), new Vector2(106, 44), run.Restart);
@@ -125,20 +126,30 @@ public sealed class ParkourHud : IDisposable
         press.callback.AddListener(_ => player.QueueJump());
         jump.gameObject.AddComponent<EventTrigger>().triggers.Add(press);
 
-        var helpPanel = Modal("Bantuan", "Cara bermain", new Vector2(630, 358), out help);
+        var helpPanel = Modal("Bantuan", $"Cara bermain  ·  LV {run.LevelNumber:00}", new Vector2(650, 412), out help);
         Label("Instruksi", helpPanel,
-            "Kumpulkan 4 koin untuk membuka portal di rooftop tertinggi.\n\n" +
+            $"Kumpulkan semua koin untuk membuka portal di rooftop tertinggi.\n\n" +
             "HP   Joystick untuk bergerak, tombol Lompat, geser sisi kanan untuk melihat.\n" +
             "PC   WASD bergerak, Shift lari, Spasi lompat, V ganti kamera 1P/3P.\n" +
             "Klik kanan untuk mengunci mouse, Esc untuk melepas.\n\n" +
-            "Radar   Titik merah = kamu. Titik kuning = koin.\n" +
-            "Tunggu platform bergerak dan injak bounce pad untuk naik.",
-            19, Paper, left, left, new Vector2(32, -76), new Vector2(566, 215)).alignment = TextAlignmentOptions.TopLeft;
+            "Radar   Titik merah = kamu. Titik kuning = koin.",
+            18, Paper, left, left, new Vector2(32, -74), new Vector2(586, 178)).alignment = TextAlignmentOptions.TopLeft;
+
+        Label("Pilih Level Label", helpPanel, "PILIH LEVEL", 14, Aqua, left, left, new Vector2(32, -274), new Vector2(220, 22), true);
+        for (int lvl = 1; lvl <= ParkourLevelCatalog.MaxLevel; lvl++)
+        {
+            int targetLevel = lvl;
+            bool isCurrent = lvl == run.LevelNumber;
+            var lbl = Button($"LV {lvl}", helpPanel, left, left, new Vector2(32 + (lvl - 1) * 90, -304), new Vector2(82, 40),
+                () => run.LoadLevel(targetLevel));
+            lbl.color = isCurrent ? Aqua : Paper;
+        }
         Button("Lanjut", helpPanel, Vector2.right, Vector2.right, new Vector2(-28, 22), new Vector2(118, 42), run.ToggleHelp);
 
-        var victoryPanel = Modal("Hasil", "Level selesai", new Vector2(420, 284), out victory);
-        resultsLabel = Label("Statistik Akhir", victoryPanel, "", 24, Paper, left, left, new Vector2(32, -87), new Vector2(356, 112));
-        Button("Main lagi", victoryPanel, Vector2.right, Vector2.right, new Vector2(-28, 24), new Vector2(134, 43), run.Restart);
+        var victoryPanel = Modal("Hasil", "Level selesai", new Vector2(460, 320), out victory);
+        resultsLabel = Label("Statistik Akhir", victoryPanel, "", 22, Paper, left, left, new Vector2(32, -84), new Vector2(396, 138));
+        Button("Ulangi", victoryPanel, Vector2.zero, Vector2.zero, new Vector2(28, 24), new Vector2(118, 43), run.Restart);
+        nextLevelButtonLabel = Button("Level Berikutnya", victoryPanel, Vector2.right, Vector2.right, new Vector2(-28, 24), new Vector2(190, 43), run.NextLevel);
 
         var flashRect = Rect("Flash Respawn", canvas.transform);
         Stretch(flashRect);
@@ -163,10 +174,12 @@ public sealed class ParkourHud : IDisposable
         UpdateInputMode();
     }
 
-    public void ShowVictory(string results)
+    public void ShowVictory(string results, bool hasNextLevel)
     {
         modalOpen = true;
         resultsLabel.text = results;
+        if (nextLevelButtonLabel != null)
+            nextLevelButtonLabel.text = hasNextLevel ? "Level Berikutnya" : "Ulang dari LV 1";
         victory.SetActive(true);
         UpdateInputMode();
     }

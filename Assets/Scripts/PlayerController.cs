@@ -8,15 +8,18 @@ public class PlayerController : MonoBehaviour
     [SerializeField] private float RunningSpeed = 9f;
     [SerializeField] private float JumpForce = 8.5f;
     [SerializeField] private float Gravity = 20f;
-    [SerializeField] private float LookSensitivity = 0.2f;
-    [SerializeField] private float LookAngleLimit = 85f;
-    [SerializeField] private float GroundAcceleration = 42f;
-    [SerializeField] private float AirAcceleration = 18f;
+    [SerializeField] private float LookSensitivity = 0.16f;
+    [SerializeField] private float LookAngleLimit = 82f;
+    [SerializeField] private float LookSmoothing = 26f;
+    [SerializeField] private float GroundAcceleration = 38f;
+    [SerializeField] private float GroundDeceleration = 30f;
+    [SerializeField] private float AirAcceleration = 20f;
     [SerializeField] private float BaseFov = 72f;
-    [SerializeField] private float SprintFovBoost = 7f;
-    [SerializeField] private float BounceFovBoost = 11f;
-    [SerializeField] private float ThirdPersonDistance = 4.2f;
-    [SerializeField] private float ThirdPersonHeight = 1.95f;
+    [SerializeField] private float SprintFovBoost = 7.5f;
+    [SerializeField] private float BounceFovBoost = 11.5f;
+    [SerializeField] private float ThirdPersonDistance = 4.5f;
+    [SerializeField] private float ThirdPersonHeight = 1.9f;
+    [SerializeField] private float ThirdPersonShoulder = 0.35f;
     [SerializeField] private Joystick touchJoystick;
     [SerializeField] private ParkourTouchLook touchLook;
 
@@ -34,15 +37,22 @@ public class PlayerController : MonoBehaviour
     private Transform leftArm;
     private Transform rightArm;
     private Vector3 cameraBaseLocalPos;
+    private Vector3 smoothedPivotWorld;
     private Vector2 currentHorizontalVelocity;
+    private Vector2 lastMoveInput;
     private float currentMoveSpeed;
     private float verticalSpeed;
-    private float lookAngle;
+    private float targetPitch;
+    private float currentPitch;
+    private float targetYaw;
+    private float currentYaw;
     private float jumpTime;
     private float groundedTime;
     private float bounceSpeed;
     private float bobTimer;
+    private float breathTimer;
     private float landingDip;
+    private float landingDipVelocity;
     private float currentRoll;
     private float currentFov;
     private float bounceFovPulse;
@@ -54,6 +64,7 @@ public class PlayerController : MonoBehaviour
     private bool isBounceActive;
     private bool wasGrounded = true;
     private bool controlsPaused;
+    private bool pivotInitialized;
 
     public bool AcceptsInput => isActiveAndEnabled && !controlsPaused;
     public bool IsThirdPerson => isThirdPerson;
@@ -112,6 +123,10 @@ public class PlayerController : MonoBehaviour
         runInput = InputSystem.actions?.FindAction("Sprint");
         jumpInput = InputSystem.actions?.FindAction("Jump");
         currentMoveSpeed = WalkSpeed;
+        targetYaw = currentYaw = transform.eulerAngles.y;
+        targetPitch = currentPitch = 0f;
+        smoothedPivotWorld = transform.position + Vector3.up * ThirdPersonHeight;
+        pivotInitialized = true;
     }
 
     private void Update()
@@ -135,11 +150,30 @@ public class PlayerController : MonoBehaviour
 
         bool sprint = runInput?.IsPressed() ?? (Keyboard.current?.shiftKey.isPressed == true);
 
-        // Kunci perubahan kecepatan Sprint hanya saat menyentuh tanah (isGrounded)
+        // Allow subtle sprint transition when grounded; retain momentum in air
         if (characterController.isGrounded)
-            currentMoveSpeed = sprint ? RunningSpeed : WalkSpeed;
+        {
+            float targetSpeed = sprint ? RunningSpeed : WalkSpeed;
+            currentMoveSpeed = Mathf.MoveTowards(currentMoveSpeed, targetSpeed, 28f * Mathf.Min(Time.deltaTime, 0.05f));
+        }
 
-        HandleMovement(Vector2.ClampMagnitude(move, 1f), currentMoveSpeed);
+        lastMoveInput = Vector2.ClampMagnitude(move, 1f);
+        HandleMovement(lastMoveInput, currentMoveSpeed);
+    }
+
+    private void LateUpdate()
+    {
+        float step = Mathf.Min(Time.deltaTime, 0.05f);
+        if (step <= 0f) return;
+
+        // Smoothly damp yaw & pitch for ultra-clean FPP and TPP look response
+        float lookLerp = 1f - Mathf.Exp(-LookSmoothing * step);
+        currentYaw = Mathf.LerpAngle(currentYaw, targetYaw, lookLerp);
+        currentPitch = Mathf.Lerp(currentPitch, targetPitch, lookLerp);
+        transform.rotation = Quaternion.Euler(0f, currentYaw, 0f);
+
+        UpdateCameraRig(step);
+        UpdateAvatarAnimation(characterController.isGrounded, step);
     }
 
     public void QueueJump()
@@ -160,14 +194,17 @@ public class PlayerController : MonoBehaviour
         transform.SetPositionAndRotation(point.position, point.rotation);
         characterController.enabled = true;
         ClearMovement();
-        lookAngle = 0f;
+        targetYaw = currentYaw = point.eulerAngles.y;
+        targetPitch = currentPitch = 0f;
         currentRoll = 0f;
         currentFov = BaseFov;
         currentThirdPersonDist = ThirdPersonDistance;
+        smoothedPivotWorld = point.position + Vector3.up * ThirdPersonHeight;
+        pivotInitialized = true;
         if (mainCamera != null)
         {
             mainCamera.fieldOfView = BaseFov;
-            UpdateCameraFeel(Vector2.zero, true, 1f);
+            UpdateCameraRig(1f);
         }
     }
 
@@ -182,12 +219,14 @@ public class PlayerController : MonoBehaviour
     {
         currentMoveSpeed = WalkSpeed;
         currentHorizontalVelocity = Vector2.zero;
+        lastMoveInput = Vector2.zero;
         verticalSpeed = 0f;
         jumpTime = 0f;
         groundedTime = 0f;
         bounceSpeed = 0f;
         bobTimer = 0f;
         landingDip = 0f;
+        landingDipVelocity = 0f;
         bounceFovPulse = 0f;
         stridePhase = 0f;
         avatarScaleY = 1f;
@@ -218,11 +257,11 @@ public class PlayerController : MonoBehaviour
         }
         else if (grounded)
         {
-            if (!wasGrounded && preImpactVerticalSpeed < -4f)
+            if (!wasGrounded && preImpactVerticalSpeed < -3.5f)
             {
-                float impact = Mathf.Clamp(-preImpactVerticalSpeed * 0.012f, 0.04f, 0.22f);
-                landingDip = impact;
-                avatarScaleY = Mathf.Clamp(1f - impact * 0.75f, 0.80f, 1f);
+                float impact = Mathf.Clamp(-preImpactVerticalSpeed * 0.011f, 0.03f, 0.20f);
+                landingDipVelocity = impact * 12f;
+                avatarScaleY = Mathf.Clamp(1f - impact * 0.72f, 0.80f, 1f);
             }
             isBounceActive = false;
             verticalSpeed = -2f;
@@ -244,7 +283,9 @@ public class PlayerController : MonoBehaviour
 
         jumpTime = Mathf.Max(0, jumpTime - step);
         Vector2 targetVelocity = input * speed;
-        float accel = grounded ? GroundAcceleration : AirAcceleration;
+        float accel = grounded
+            ? (targetVelocity.sqrMagnitude > currentHorizontalVelocity.sqrMagnitude ? GroundAcceleration : GroundDeceleration)
+            : AirAcceleration;
         currentHorizontalVelocity = Vector2.MoveTowards(currentHorizontalVelocity, targetVelocity, accel * step);
         Vector3 horizontal = transform.forward * currentHorizontalVelocity.y + transform.right * currentHorizontalVelocity.x;
 
@@ -254,114 +295,136 @@ public class PlayerController : MonoBehaviour
             verticalSpeed = 0f;
 
         wasGrounded = grounded;
-        UpdateCameraFeel(input, grounded, step);
-        UpdateAvatarAnimation(input, grounded, step);
     }
 
-    private void UpdateCameraFeel(Vector2 input, bool grounded, float step)
+    private void UpdateCameraRig(float step)
     {
         if (mainCamera == null) return;
 
-        float smoothFast = 1f - Mathf.Exp(-14f * step);
-        float smoothMed = 1f - Mathf.Exp(-9f * step);
+        bool grounded = characterController.isGrounded;
+        float smoothFast = 1f - Mathf.Exp(-18f * step);
+        float smoothMed = 1f - Mathf.Exp(-10f * step);
+        float smoothMode = 1f - Mathf.Exp(-8.5f * step);
         float planarSpeed = currentHorizontalVelocity.magnitude;
         float speedRatio = Mathf.Clamp01(planarSpeed / Mathf.Max(0.1f, RunningSpeed));
 
-        // Smooth blend between First-Person (0) and Third-Person (1)
-        cameraModeBlend = Mathf.Lerp(cameraModeBlend, isThirdPerson ? 1f : 0f, smoothMed);
+        // Critically-damped spring feel for landing dip
+        landingDip += landingDipVelocity * step;
+        landingDipVelocity -= (landingDip * 95f + landingDipVelocity * 14f) * step;
+        landingDip = Mathf.Clamp(landingDip, -0.05f, 0.24f);
 
-        // Subtle headbob when moving on ground in first-person
+        // Smooth blend between First-Person (0) and Third-Person (1)
+        cameraModeBlend = Mathf.Lerp(cameraModeBlend, isThirdPerson ? 1f : 0f, smoothMode);
+
+        // Subtle headbob + calm breathing idle in first-person
         Vector3 bobOffset = Vector3.zero;
+        breathTimer += step * 1.45f;
+        float breathY = Mathf.Sin(breathTimer) * 0.012f * (1f - cameraModeBlend);
         if (grounded && planarSpeed > 0.35f)
         {
-            float bobRate = Mathf.Lerp(7.5f, 12.5f, speedRatio);
+            float bobRate = Mathf.Lerp(7.2f, 12.2f, speedRatio);
             bobTimer += step * bobRate;
-            float bobAmp = Mathf.Lerp(0.025f, 0.065f, speedRatio) * (1f - cameraModeBlend);
-            bobOffset.y = Mathf.Sin(bobTimer) * bobAmp;
-            bobOffset.x = Mathf.Cos(bobTimer * 0.5f) * bobAmp * 0.55f;
+            float bobAmp = Mathf.Lerp(0.022f, 0.056f, speedRatio) * (1f - cameraModeBlend);
+            bobOffset.y = Mathf.Sin(bobTimer) * bobAmp + breathY;
+            bobOffset.x = Mathf.Cos(bobTimer * 0.5f) * bobAmp * 0.5f;
         }
         else
         {
             bobTimer = 0f;
+            bobOffset.y = breathY;
         }
 
-        // Smooth landing dip recovery
-        landingDip = Mathf.MoveTowards(landingDip, 0f, step * 1.25f);
-        Vector3 fpTarget = cameraBaseLocalPos + bobOffset + Vector3.down * landingDip;
+        // First-person world pose
+        Quaternion yawRot = Quaternion.Euler(0f, currentYaw, 0f);
+        Quaternion lookRot = Quaternion.Euler(currentPitch, currentYaw, 0f);
+        Vector3 fpWorldPos = transform.position + yawRot * (cameraBaseLocalPos + bobOffset) + Vector3.down * landingDip;
 
-        // Third-person orbit position with collision pullback
-        Quaternion lookRot = Quaternion.Euler(lookAngle, 0f, 0f);
-        Vector3 pivotLocal = new Vector3(0f, ThirdPersonHeight - landingDip * 0.5f, 0f);
-        Vector3 backDirLocal = lookRot * Vector3.back;
+        // Third-person world pose around a smoothly damped pivot (zero micro-jitter on steps/platforms)
+        Vector3 targetPivotWorld = transform.position + Vector3.up * (ThirdPersonHeight - landingDip * 0.45f)
+                                   + yawRot * (Vector3.right * ThirdPersonShoulder);
+        if (!pivotInitialized)
+        {
+            smoothedPivotWorld = targetPivotWorld;
+            pivotInitialized = true;
+        }
+        else
+        {
+            float pivotXZ = 1f - Mathf.Exp(-24f * step);
+            float pivotY = 1f - Mathf.Exp(-14f * step);
+            smoothedPivotWorld.x = Mathf.Lerp(smoothedPivotWorld.x, targetPivotWorld.x, pivotXZ);
+            smoothedPivotWorld.z = Mathf.Lerp(smoothedPivotWorld.z, targetPivotWorld.z, pivotXZ);
+            smoothedPivotWorld.y = Mathf.Lerp(smoothedPivotWorld.y, targetPivotWorld.y, pivotY);
+        }
+
+        Vector3 backDirWorld = lookRot * Vector3.back;
         float desiredDist = ThirdPersonDistance;
-
         if (cameraModeBlend > 0.02f)
         {
-            Vector3 pivotWorld = transform.TransformPoint(pivotLocal);
-            Vector3 backDirWorld = transform.TransformDirection(backDirLocal);
-            if (Physics.SphereCast(pivotWorld, 0.22f, backDirWorld, out RaycastHit hit,
+            if (Physics.SphereCast(smoothedPivotWorld, 0.24f, backDirWorld, out RaycastHit hit,
                     desiredDist, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (!hit.transform.IsChildOf(transform))
-                    desiredDist = Mathf.Clamp(hit.distance - 0.15f, 0.6f, desiredDist);
+                    desiredDist = Mathf.Clamp(hit.distance - 0.18f, 0.65f, desiredDist);
             }
         }
 
         currentThirdPersonDist = Mathf.Lerp(currentThirdPersonDist, desiredDist, smoothFast);
-        Vector3 tpTarget = pivotLocal + backDirLocal * currentThirdPersonDist;
+        Vector3 tpWorldPos = smoothedPivotWorld + backDirWorld * currentThirdPersonDist;
 
-        Vector3 blendedTarget = Vector3.Lerp(fpTarget, tpTarget, cameraModeBlend);
-        mainCamera.transform.localPosition = Vector3.Lerp(mainCamera.transform.localPosition, blendedTarget, smoothFast);
+        // Blend position cleanly in world space (smooth ease curve)
+        float easedBlend = cameraModeBlend * cameraModeBlend * (3f - 2f * cameraModeBlend);
+        mainCamera.transform.position = Vector3.Lerp(fpWorldPos, tpWorldPos, easedBlend);
 
-        // Subtle strafe Dutch roll + pitch
-        float targetRoll = -input.x * (isThirdPerson ? 0.9f : 1.8f);
+        // Subtle strafe roll
+        float targetRoll = -lastMoveInput.x * Mathf.Lerp(1.6f, 0.7f, easedBlend);
         currentRoll = Mathf.Lerp(currentRoll, targetRoll, smoothMed);
-        mainCamera.transform.localRotation = Quaternion.Euler(lookAngle, 0f, currentRoll);
+        mainCamera.transform.rotation = Quaternion.Euler(currentPitch, currentYaw, currentRoll);
 
         // Dynamic FOV kick on sprint & bounce
-        bounceFovPulse = Mathf.MoveTowards(bounceFovPulse, 0f, step * 2.2f);
+        bounceFovPulse = Mathf.MoveTowards(bounceFovPulse, 0f, step * 2.1f);
         float sprintFactor = Mathf.Clamp01((planarSpeed - WalkSpeed) / Mathf.Max(0.1f, RunningSpeed - WalkSpeed));
-        float targetFov = BaseFov + sprintFactor * SprintFovBoost + bounceFovPulse * BounceFovBoost + cameraModeBlend * 3f;
-        currentFov = Mathf.Lerp(currentFov, targetFov, 1f - Mathf.Exp(-8f * step));
+        float targetFov = BaseFov + sprintFactor * SprintFovBoost + bounceFovPulse * BounceFovBoost + easedBlend * 2.5f;
+        currentFov = Mathf.Lerp(currentFov, targetFov, 1f - Mathf.Exp(-7.5f * step));
         mainCamera.fieldOfView = currentFov;
     }
 
-    private void UpdateAvatarAnimation(Vector2 input, bool grounded, float step)
+    private void UpdateAvatarAnimation(bool grounded, float step)
     {
         if (avatarRoot == null || !avatarRoot.gameObject.activeSelf) return;
 
-        float smooth = 1f - Mathf.Exp(-12f * step);
+        float smooth = 1f - Mathf.Exp(-14f * step);
         float planarSpeed = currentHorizontalVelocity.magnitude;
         float speedRatio = Mathf.Clamp01(planarSpeed / Mathf.Max(0.1f, RunningSpeed));
 
         // Subtle squash & stretch recovery
-        avatarScaleY = Mathf.Lerp(avatarScaleY, 1f, 1f - Mathf.Exp(-10f * step));
-        float xzScale = 1f / Mathf.Sqrt(Mathf.Max(0.5f, avatarScaleY));
+        avatarScaleY = Mathf.Lerp(avatarScaleY, 1f, 1f - Mathf.Exp(-11f * step));
+        float xzScale = 1f / Mathf.Sqrt(Mathf.Max(0.55f, avatarScaleY));
         avatarRoot.localScale = new Vector3(xzScale, avatarScaleY, xzScale);
 
-        // Smooth forward/side lean based on velocity
-        float pitchLean = grounded ? (currentHorizontalVelocity.y / Mathf.Max(1f, RunningSpeed)) * 8f : -Mathf.Clamp(verticalSpeed * 1.2f, -12f, 12f);
+        // Smooth forward/side lean + subtle breathing bob
+        float pitchLean = grounded ? (currentHorizontalVelocity.y / Mathf.Max(1f, RunningSpeed)) * 9f : -Mathf.Clamp(verticalSpeed * 1.15f, -12f, 12f);
         float rollLean = -(currentHorizontalVelocity.x / Mathf.Max(1f, RunningSpeed)) * 10f;
         avatarRoot.localRotation = Quaternion.Slerp(avatarRoot.localRotation, Quaternion.Euler(pitchLean, 0f, rollLean), smooth);
 
-        // Procedural arm & leg swing
+        // Procedural arm & leg swing + idle calm posture
         float legAngle = 0f;
-        if (grounded && planarSpeed > 0.25f)
+        if (grounded && planarSpeed > 0.2f)
         {
-            stridePhase += step * Mathf.Lerp(8f, 14f, speedRatio);
-            legAngle = Mathf.Sin(stridePhase) * Mathf.Lerp(18f, 42f, speedRatio);
+            stridePhase += step * Mathf.Lerp(8f, 14.5f, speedRatio);
+            legAngle = Mathf.Sin(stridePhase) * Mathf.Lerp(16f, 44f, speedRatio);
         }
         else if (!grounded)
         {
-            legAngle = 22f;
+            legAngle = Mathf.Clamp(verticalSpeed * 2.2f, -18f, 24f);
         }
 
+        float idleSway = (grounded && planarSpeed <= 0.2f) ? Mathf.Sin(breathTimer) * 2.5f : 0f;
         Quaternion legA = Quaternion.Euler(legAngle, 0f, 0f);
         Quaternion legB = Quaternion.Euler(-legAngle, 0f, 0f);
         if (leftLeg != null) leftLeg.localRotation = Quaternion.Slerp(leftLeg.localRotation, legA, smooth);
         if (rightLeg != null) rightLeg.localRotation = Quaternion.Slerp(rightLeg.localRotation, legB, smooth);
-        if (leftArm != null) leftArm.localRotation = Quaternion.Slerp(leftArm.localRotation, legB * Quaternion.Euler(0f, 0f, 5f), smooth);
-        if (rightArm != null) rightArm.localRotation = Quaternion.Slerp(rightArm.localRotation, legA * Quaternion.Euler(0f, 0f, -5f), smooth);
+        if (leftArm != null) leftArm.localRotation = Quaternion.Slerp(leftArm.localRotation, legB * Quaternion.Euler(idleSway, 0f, 5f), smooth);
+        if (rightArm != null) rightArm.localRotation = Quaternion.Slerp(rightArm.localRotation, legA * Quaternion.Euler(-idleSway, 0f, -5f), smooth);
     }
 
     private void OnControllerColliderHit(ControllerColliderHit hit)
@@ -393,9 +456,8 @@ public class PlayerController : MonoBehaviour
     private void HandleLooking(Vector2 delta)
     {
         if (delta == Vector2.zero) return;
-        lookAngle = Mathf.Clamp(lookAngle - delta.y * LookSensitivity, -LookAngleLimit, LookAngleLimit);
-        mainCamera.transform.localRotation = Quaternion.Euler(lookAngle, 0f, currentRoll);
-        transform.Rotate(0f, delta.x * LookSensitivity, 0f);
+        targetPitch = Mathf.Clamp(targetPitch - delta.y * LookSensitivity, -LookAngleLimit, LookAngleLimit);
+        targetYaw += delta.x * LookSensitivity;
     }
 
     private static Vector2 ReadKeyboard()
