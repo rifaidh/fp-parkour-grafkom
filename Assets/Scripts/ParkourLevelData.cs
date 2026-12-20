@@ -65,6 +65,7 @@ public static class ParkourLevelCatalog
 {
     public const int MaxLevel = 5;
     public static int CurrentLevel { get; set; } = 1;
+    public static bool IsThirdPerson { get; set; } = false;
 
     public static void SetLevel(int level)
     {
@@ -129,7 +130,7 @@ public static class ParkourLevelCatalog
 
             default:
                 return new ParkourLevelTheme(
-                    1, "PAGI BETONAN", "Kumpulkan 4 koin & capai portal",
+                    1, "PAGI BETONAN", "Kumpulkan koin untuk 3 bintang",
                     new Color(0.53f, 0.69f, 0.80f), new Color(0.52f, 0.61f, 0.70f),
                     new Color(0.66f, 0.76f, 0.82f), 0.013f,
                     new Color(1.0f, 0.92f, 0.80f), 1.45f, new Vector3(44f, -38f, 0f),

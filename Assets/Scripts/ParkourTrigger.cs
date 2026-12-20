@@ -2,13 +2,16 @@ using UnityEngine;
 
 public sealed class ParkourTrigger : MonoBehaviour
 {
-    public enum Action { Checkpoint, Bounce, Hazard, Fall, PortalApproach, Portal }
+    public enum Action { Checkpoint, Bounce, Hazard, Fall, PortalApproach, Portal, Vault, HangBar }
 
     public Action Effect { private get; set; }
     public Transform Spawn { private get; set; }
     public int CheckpointNumber { private get; set; }
     public Transform PadTop { private get; set; }
-    public float BounceSpeed { private get; set; } = 17.6f;
+    public float BounceSpeed { private get; set; } = 19.6f;
+    public float KnockbackForce { private get; set; } = 9.8f;
+    public Vector3 HangStartWorld { private get; set; }
+    public Vector3 HangEndWorld { private get; set; }
 
     private Vector3 padScale;
     private float pulse;
@@ -30,7 +33,13 @@ public sealed class ParkourTrigger : MonoBehaviour
                 pulse = 0.38f;
                 break;
             case Action.Hazard:
-                run.RequestRespawn("Kamu terkena palang.");
+                // Ninja Warrior rule: obstacles stagger & knock you back instead of resetting the run!
+                // You only respawn if you actually fall off the building.
+                Vector3 pushDir = other.transform.position - transform.position;
+                pushDir.y = 0f;
+                if (pushDir.sqrMagnitude < 0.001f) pushDir = -other.transform.forward;
+                player.ApplyKnockback(pushDir.normalized * KnockbackForce, 4.4f);
+                run.NotifyBump("Terkena rintangan! Tetap seimbang!");
                 break;
             case Action.Fall:
                 run.RequestRespawn("Kamu jatuh ke awan.");
@@ -40,6 +49,12 @@ public sealed class ParkourTrigger : MonoBehaviour
                 break;
             case Action.Portal:
                 run.EnterFinish();
+                break;
+            case Action.Vault:
+                player.TriggerVault();
+                break;
+            case Action.HangBar:
+                player.StartHang(HangStartWorld, HangEndWorld);
                 break;
         }
     }

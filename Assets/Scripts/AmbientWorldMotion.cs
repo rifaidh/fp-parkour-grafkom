@@ -32,10 +32,65 @@ public sealed class AmbientWorldMotion : MonoBehaviour
         public float BobAmp;
     }
 
+    public struct BirdEntry
+    {
+        public Transform Root;
+        public Transform LeftWing;
+        public Transform RightWing;
+        public Vector3 Center;
+        public float RadiusX;
+        public float RadiusZ;
+        public float Speed;
+        public float Phase;
+        public float FlapSpeed;
+        public float BobAmp;
+    }
+
+    public struct PendulumEntry
+    {
+        public Transform Pivot;
+        public float MaxAngle;
+        public float Speed;
+        public float Phase;
+    }
+
+    public struct SliderEntry
+    {
+        public Transform Transform;
+        public Vector3 BaseLocalPos;
+        public Vector3 Axis;
+        public float Amplitude;
+        public float Speed;
+        public float Phase;
+    }
+
     private readonly List<FanEntry> fans = new();
     private readonly List<BeaconEntry> beacons = new();
     private readonly List<DroneEntry> drones = new();
+    private readonly List<BirdEntry> birds = new();
+    private readonly List<PendulumEntry> pendulums = new();
+    private readonly List<SliderEntry> sliders = new();
     private float elapsed;
+
+    public void RegisterSlider(Transform target, Vector3 axis, float amplitude, float speed, float phase)
+    {
+        if (target != null)
+            sliders.Add(new SliderEntry
+            {
+                Transform = target,
+                BaseLocalPos = target.localPosition,
+                Axis = axis,
+                Amplitude = amplitude,
+                Speed = speed,
+                Phase = phase
+            });
+    }
+
+    public void RegisterPendulum(Transform pivot, float maxAngle, float speed, float phase)
+    {
+        if (pivot != null)
+            pendulums.Add(new PendulumEntry { Pivot = pivot, MaxAngle = maxAngle, Speed = speed, Phase = phase });
+    }
 
     public void RegisterFan(Transform fan, float degreesPerSecond)
     {
@@ -60,6 +115,25 @@ public sealed class AmbientWorldMotion : MonoBehaviour
                 RadiusZ = radiusZ,
                 Speed = speed,
                 Phase = phase,
+                BobAmp = bobAmp
+            });
+    }
+
+    public void RegisterBird(Transform root, Transform leftWing, Transform rightWing, Vector3 center,
+        float radiusX, float radiusZ, float speed, float phase, float flapSpeed = 7.5f, float bobAmp = 0.6f)
+    {
+        if (root != null)
+            birds.Add(new BirdEntry
+            {
+                Root = root,
+                LeftWing = leftWing,
+                RightWing = rightWing,
+                Center = center,
+                RadiusX = radiusX,
+                RadiusZ = radiusZ,
+                Speed = speed,
+                Phase = phase,
+                FlapSpeed = flapSpeed,
                 BobAmp = bobAmp
             });
     }
@@ -96,6 +170,45 @@ public sealed class AmbientWorldMotion : MonoBehaviour
             if (forward.sqrMagnitude > 0.0001f)
                 d.Transform.localRotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
             d.Transform.localPosition = next;
+        }
+
+        for (int i = 0; i < birds.Count; i++)
+        {
+            var b = birds[i];
+            if (b.Root == null) continue;
+            float angle = elapsed * b.Speed + b.Phase;
+            Vector3 next = new Vector3(
+                b.Center.x + Mathf.Cos(angle) * b.RadiusX,
+                b.Center.y + Mathf.Sin(angle * 1.7f + b.Phase) * b.BobAmp,
+                b.Center.z + Mathf.Sin(angle) * b.RadiusZ);
+            Vector3 forward = next - b.Root.localPosition;
+            if (forward.sqrMagnitude > 0.0001f)
+                b.Root.localRotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
+            b.Root.localPosition = next;
+
+            float flap = Mathf.Sin(elapsed * b.FlapSpeed + b.Phase * 2f) * 34f;
+            if (b.LeftWing != null) b.LeftWing.localRotation = Quaternion.Euler(0f, 0f, flap);
+            if (b.RightWing != null) b.RightWing.localRotation = Quaternion.Euler(0f, 0f, -flap);
+        }
+
+        for (int i = 0; i < pendulums.Count; i++)
+        {
+            var p = pendulums[i];
+            if (p.Pivot != null)
+            {
+                float angle = Mathf.Sin(elapsed * p.Speed + p.Phase) * p.MaxAngle;
+                p.Pivot.localRotation = Quaternion.Euler(0f, 0f, angle);
+            }
+        }
+
+        for (int i = 0; i < sliders.Count; i++)
+        {
+            var s = sliders[i];
+            if (s.Transform != null)
+            {
+                float offset = Mathf.Sin(elapsed * s.Speed + s.Phase) * s.Amplitude;
+                s.Transform.localPosition = s.BaseLocalPos + s.Axis * offset;
+            }
         }
     }
 }

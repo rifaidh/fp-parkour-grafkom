@@ -84,16 +84,42 @@ public sealed partial class ParkourLevel : MonoBehaviour
         if (currentLevel == 1)
         {
             activeRooftops = rooftops;
-            activeCoins = coins ?? System.Array.Empty<GameObject>();
-            string[] names = { "MULAI", "PALANG", "BOUNCE", "PORTAL" };
+            // Tight, fair gaps rewarding walk/sprint + jump combos!
+            activeRooftops[0].position = new Vector3(0f, 0f, 0f);
+            activeRooftops[1].position = new Vector3(0f, 0f, 15.2f);
+            activeRooftops[2].position = new Vector3(0f, 0f, 35.8f);
+            activeRooftops[3].position = new Vector3(0f, 4.4f, 50.8f);
+
+            string[] names = { "RUN", "OBSTACLE", "BOUNCE", "PORTAL" };
             for (int index = 0; index < activeRooftops.Length; index++)
                 DecorateRoof(activeRooftops[index], index, names[index]);
 
+            // Clean open runway at Rooftop 01 -> sprint+jump arc across gap!
+            GameObject coinTemplate = GetCoinTemplateAndHideOriginals();
+            var l1Coins = new List<GameObject>();
+            SpawnCoinLine(coinTemplate, l1Coins, activeRooftops[0], new Vector3(0f, RoofHeight + 1.15f, -2.5f), new Vector3(0f, RoofHeight + 1.15f, 3.2f), 4);
+            SpawnCoinArc(coinTemplate, l1Coins, activeRooftops[0], new Vector3(0f, RoofHeight + 1.1f, 5.8f), new Vector3(0f, RoofHeight + 1.1f, 9.4f), 1.45f, 3);
+            SpawnCoinLine(coinTemplate, l1Coins, activeRooftops[1], new Vector3(0f, RoofHeight + 1.15f, -4.0f), new Vector3(0f, RoofHeight + 1.15f, 2.2f), 4);
+            SpawnCoinLine(coinTemplate, l1Coins, activeRooftops[2], new Vector3(0f, RoofHeight + 1.05f, -3.5f), new Vector3(0f, RoofHeight + 1.05f, 2.2f), 3);
+            SpawnCoinArc(coinTemplate, l1Coins, activeRooftops[2], new Vector3(0f, RoofHeight + 2.2f, 5.6f), new Vector3(0f, 4.4f + RoofHeight + 1.2f, 9.6f), 2.3f, 3);
+            SpawnCoinLine(coinTemplate, l1Coins, activeRooftops[3], new Vector3(0f, RoofHeight + 1.15f, -3.2f), new Vector3(0f, RoofHeight + 1.15f, 0.2f), 3);
+
+            // Clean open runway at Rooftop 01 -> balance beam & jump kicker variety (NO water tower!)
+            BuildBalanceBeam(activeRooftops[0], 0.8f, 4.6f);
+            BuildJumpKicker(activeRooftops[0], -3.6f, 1.5f);
+            activeCoins = l1Coins.ToArray();
             BuildCoins(activeCoins);
+
+            // Mid-course Ninja Warrior obstacle mix
+            BuildHurdle(activeRooftops[1], -3.6f);
             BuildSweeper(activeRooftops[1], activeTheme.SweeperSpeed);
+            BuildHangBar(activeRooftops[1], activeRooftops[2]);
+            BuildSteppingPylons(activeRooftops[1], activeRooftops[2]);
             BuildPlatform(activeRooftops[1], activeRooftops[2], activeTheme.PlatformSpeed, activeTheme.PlatformWait);
+            BuildPistonBumper(activeRooftops[2], -3.1f, 2.2f, 0f);
+            BuildSwingingPendulum(activeRooftops[2], -0.4f, 1.85f, 0.5f);
             BuildBouncePad(activeRooftops[2]);
-            BuildCheckpoints(activeRooftops, 1, 2);
+            BuildCheckpoints(activeRooftops, 2);
             gate = BuildPortal(activeRooftops[3], out aura, out portalLight);
             start = Node("Titik Mulai", activeRooftops[0], new Vector3(0f, RoofHeight + 0.08f, -4.6f));
         }
@@ -101,6 +127,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         {
             BuildProceduralLevel(currentLevel, activeTheme, out gate, out aura, out portalLight, out start);
         }
+
+        BuildBirdFlocks();
 
         MakeTrigger("Fall Kill Zone", transform, new Vector3(0f, FallHeight - 1f, 45f),
             new Vector3(360f, 2f, 420f), ParkourTrigger.Action.Fall);
@@ -117,13 +145,26 @@ public sealed partial class ParkourLevel : MonoBehaviour
         controller.stepOffset = 0.25f;
         controller.minMoveDistance = 0f;
 
-        Camera camera = Node("Main Camera", player.transform, new Vector3(0, 1.61f, 0)).gameObject.AddComponent<Camera>();
-        camera.tag = "MainCamera";
+        // Adopt existing scene Main Camera so Display 1 renders seamlessly in both Edit Mode and Play Mode!
+        Camera camera = Camera.main;
+        if (camera == null)
+        {
+            camera = Node("Main Camera", player.transform, new Vector3(0, 1.61f, 0)).gameObject.AddComponent<Camera>();
+            camera.tag = "MainCamera";
+            camera.gameObject.AddComponent<AudioListener>();
+        }
+        else
+        {
+            camera.transform.SetParent(player.transform, false);
+            camera.transform.localPosition = new Vector3(0f, 1.61f, 0f);
+            camera.transform.localRotation = Quaternion.identity;
+            if (camera.GetComponent<AudioListener>() == null)
+                camera.gameObject.AddComponent<AudioListener>();
+        }
         camera.nearClipPlane = 0.04f;
-        camera.farClipPlane = 210f;
+        camera.farClipPlane = 240f;
         camera.fieldOfView = 72f;
         camera.cullingMask &= ~(1 << radarLayer);
-        camera.gameObject.AddComponent<AudioListener>();
 
         var movement = player.AddComponent<PlayerController>();
         BuildPlayerAvatar(player.transform, movement);
@@ -168,53 +209,133 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
     private void BuildPlayerAvatar(Transform player, PlayerController movement)
     {
-        var avatar = Node("Avatar Runner", player, Vector3.zero);
+        // Lara Croft-inspired athletic explorer heroine materials (zero-GC, owned & cleaned on destroy)
+        Material skinMat = Surface("Skin", new Color(0.87f, 0.67f, 0.54f), 0.02f, 0.30f);
+        Material tankMat = Surface("TankTop", new Color(0.14f, 0.42f, 0.42f), 0.05f, 0.25f);
+        Material denimMat = Surface("HotPantsDenim", new Color(0.16f, 0.31f, 0.52f), 0.06f, 0.20f);
+        Material leatherMat = Surface("LeatherGear", new Color(0.30f, 0.18f, 0.10f), 0.10f, 0.35f);
+        Material hairMat = Surface("HairBrown", new Color(0.20f, 0.11f, 0.06f), 0.08f, 0.45f);
+        Material bootMat = Surface("BootsDark", new Color(0.12f, 0.09f, 0.08f), 0.12f, 0.38f);
+        Material brassMat = Surface("BrassBuckle", new Color(0.82f, 0.66f, 0.28f), 0.72f, 0.65f);
+        Material sockMat = Surface("SocksCream", new Color(0.88f, 0.85f, 0.78f), 0.02f, 0.20f);
+        Material eyeMat = Surface("Shades", new Color(0.08f, 0.10f, 0.14f), 0.65f, 0.88f);
 
-        // Torso & glowing futuristic pack
-        Box("Badan", avatar, new Vector3(0f, 1.02f, 0f), new Vector3(0.46f, 0.58f, 0.28f), steel);
-        Box("Aksen Dada", avatar, new Vector3(0f, 1.12f, 0.145f), new Vector3(0.30f, 0.10f, 0.03f), mint);
-        Box("Ransel", avatar, new Vector3(0f, 1.06f, -0.17f), new Vector3(0.28f, 0.34f, 0.12f), trim);
-        Box("Strip Punggung", avatar, new Vector3(0f, 1.06f, -0.235f), new Vector3(0.14f, 0.22f, 0.02f), mint);
+        var root = Node("Avatar Runner", player, Vector3.zero);
+        var hips = Node("Hips", root, new Vector3(0f, 0.86f, 0f));
 
-        // Head & visor
-        Box("Kepala", avatar, new Vector3(0f, 1.50f, 0f), new Vector3(0.30f, 0.30f, 0.30f), trim);
-        Box("Visor", avatar, new Vector3(0f, 1.52f, 0.155f), new Vector3(0.24f, 0.10f, 0.03f), amber);
+        // Denim hot pants pelvis + leather utility belt + brass buckle
+        Box("Celana Denim", hips, Vector3.zero, new Vector3(0.31f, 0.17f, 0.21f), denimMat);
+        Box("Sabuk", hips, new Vector3(0f, 0.075f, 0f), new Vector3(0.325f, 0.045f, 0.225f), leatherMat);
+        Box("Gesper", hips, new Vector3(0f, 0.075f, 0.118f), new Vector3(0.075f, 0.055f, 0.025f), brassMat);
+        Box("Kantong Sabuk", hips, new Vector3(0.165f, 0.03f, 0f), new Vector3(0.055f, 0.09f, 0.11f), leatherMat);
 
-        // Articulated arms & legs (pivots at shoulder/hip)
-        var leftArm = Node("Lengan Kiri", avatar, new Vector3(-0.30f, 1.24f, 0f));
-        Box("Bahu Kiri", leftArm, new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.14f), steel);
+        // Articulated Torso: fitted waist midriff + teal athletic tank top + shoulder straps + leather explorer backpack
+        var torso = Node("Torso", hips, new Vector3(0f, 0.09f, 0f));
+        Box("Pinggang", torso, new Vector3(0f, 0.08f, 0f), new Vector3(0.24f, 0.15f, 0.165f), tankMat);
+        Box("Atasan Tanktop", torso, new Vector3(0f, 0.26f, 0.01f), new Vector3(0.30f, 0.28f, 0.205f), tankMat);
+        Box("Bahu Atas", torso, new Vector3(0f, 0.42f, 0f), new Vector3(0.33f, 0.09f, 0.17f), skinMat);
+        Box("Tali Tank Kiri", torso, new Vector3(-0.095f, 0.425f, 0.02f), new Vector3(0.035f, 0.11f, 0.18f), tankMat);
+        Box("Tali Tank Kanan", torso, new Vector3(0.095f, 0.425f, 0.02f), new Vector3(0.035f, 0.11f, 0.18f), tankMat);
 
-        var rightArm = Node("Lengan Kanan", avatar, new Vector3(0.30f, 1.24f, 0f));
-        Box("Bahu Kanan", rightArm, new Vector3(0f, -0.22f, 0f), new Vector3(0.13f, 0.46f, 0.14f), steel);
+        // Explorer leather backpack with straps, brass clasps & bedroll
+        Box("Tas Punggung", torso, new Vector3(0f, 0.26f, -0.155f), new Vector3(0.24f, 0.29f, 0.13f), leatherMat);
+        Box("Tutup Tas", torso, new Vector3(0f, 0.36f, -0.165f), new Vector3(0.255f, 0.09f, 0.138f), leatherMat);
+        Box("Kancing Tas Kiri", torso, new Vector3(-0.07f, 0.31f, -0.225f), new Vector3(0.03f, 0.055f, 0.02f), brassMat);
+        Box("Kancing Tas Kanan", torso, new Vector3(0.07f, 0.31f, -0.225f), new Vector3(0.03f, 0.055f, 0.02f), brassMat);
+        Box("Gulungan Tas", torso, new Vector3(0f, 0.43f, -0.155f), new Vector3(0.26f, 0.085f, 0.09f), sockMat);
+        Box("Tali Ransel Kiri", torso, new Vector3(-0.11f, 0.29f, 0.01f), new Vector3(0.032f, 0.34f, 0.23f), leatherMat);
+        Box("Tali Ransel Kanan", torso, new Vector3(0.11f, 0.29f, 0.01f), new Vector3(0.032f, 0.34f, 0.23f), leatherMat);
 
-        var leftLeg = Node("Kaki Kiri", avatar, new Vector3(-0.12f, 0.72f, 0f));
-        Box("Tungkai Kiri", leftLeg, new Vector3(0f, -0.34f, 0f), new Vector3(0.16f, 0.68f, 0.18f), steel);
-        Box("Sepatu Kiri", leftLeg, new Vector3(0f, -0.66f, 0.05f), new Vector3(0.17f, 0.10f, 0.26f), trim);
+        // Head, hair crown, sunglasses & articulated swinging ponytail (kunciran!)
+        var head = Node("Head", torso, new Vector3(0f, 0.50f, 0f));
+        Box("Leher", head, new Vector3(0f, 0.03f, 0f), new Vector3(0.095f, 0.09f, 0.095f), skinMat);
+        Box("Wajah", head, new Vector3(0f, 0.17f, 0.005f), new Vector3(0.205f, 0.225f, 0.205f), skinMat);
+        Box("Kacamata", head, new Vector3(0f, 0.185f, 0.108f), new Vector3(0.175f, 0.055f, 0.022f), eyeMat);
+        Box("Rambut Atas", head, new Vector3(0f, 0.255f, -0.005f), new Vector3(0.228f, 0.095f, 0.23f), hairMat);
+        Box("Rambut Belakang", head, new Vector3(0f, 0.17f, -0.08f), new Vector3(0.225f, 0.19f, 0.085f), hairMat);
+        Box("Poni Kiri", head, new Vector3(-0.085f, 0.20f, 0.075f), new Vector3(0.055f, 0.11f, 0.07f), hairMat);
+        Box("Poni Kanan", head, new Vector3(0.085f, 0.20f, 0.075f), new Vector3(0.055f, 0.11f, 0.07f), hairMat);
 
-        var rightLeg = Node("Kaki Kanan", avatar, new Vector3(0.12f, 0.72f, 0f));
-        Box("Tungkai Kanan", rightLeg, new Vector3(0f, -0.34f, 0f), new Vector3(0.16f, 0.68f, 0.18f), steel);
-        Box("Sepatu Kanan", rightLeg, new Vector3(0f, -0.66f, 0.05f), new Vector3(0.17f, 0.10f, 0.26f), trim);
+        // Articulated 2-segment ponytail (kunciran) with hairband
+        var ponytail = Node("Ponytail", head, new Vector3(0f, 0.21f, -0.12f));
+        Box("Ikat Rambut", ponytail, Vector3.zero, new Vector3(0.085f, 0.065f, 0.065f), tankMat);
+        Box("Kuncir Atas", ponytail, new Vector3(0f, -0.095f, -0.045f), new Vector3(0.078f, 0.21f, 0.085f), hairMat);
+        var ponytailTip = Node("PonytailTip", ponytail, new Vector3(0f, -0.19f, -0.065f));
+        Box("Kuncir Bawah", ponytailTip, new Vector3(0f, -0.11f, -0.02f), new Vector3(0.058f, 0.23f, 0.062f), hairMat);
 
-        movement.BindAvatar(avatar, leftLeg, rightLeg, leftArm, rightArm);
+        // Articulated Left Arm (bare skin + leather fingerless glove cuff)
+        var lUpperArm = Node("LeftUpperArm", torso, new Vector3(-0.20f, 0.41f, 0f));
+        Box("Lengan Atas Kiri", lUpperArm, new Vector3(0f, -0.125f, 0f), new Vector3(0.085f, 0.26f, 0.088f), skinMat);
+        var lForeArm = Node("LeftForeArm", lUpperArm, new Vector3(0f, -0.255f, 0f));
+        Box("Lengan Bawah Kiri", lForeArm, new Vector3(0f, -0.105f, 0f), new Vector3(0.075f, 0.22f, 0.078f), skinMat);
+        Box("Sarung Tangan Kiri", lForeArm, new Vector3(0f, -0.215f, 0f), new Vector3(0.080f, 0.085f, 0.082f), leatherMat);
+
+        // Articulated Right Arm
+        var rUpperArm = Node("RightUpperArm", torso, new Vector3(0.20f, 0.41f, 0f));
+        Box("Lengan Atas Kanan", rUpperArm, new Vector3(0f, -0.125f, 0f), new Vector3(0.085f, 0.26f, 0.088f), skinMat);
+        var rForeArm = Node("RightForeArm", rUpperArm, new Vector3(0f, -0.255f, 0f));
+        Box("Lengan Bawah Kanan", rForeArm, new Vector3(0f, -0.105f, 0f), new Vector3(0.075f, 0.22f, 0.078f), skinMat);
+        Box("Sarung Tangan Kanan", rForeArm, new Vector3(0f, -0.215f, 0f), new Vector3(0.080f, 0.085f, 0.082f), leatherMat);
+
+        // Articulated Left Leg (denim short cuff + bare thigh + leather thigh strap + knee + calf + sock + hiking boot)
+        var lThigh = Node("LeftThigh", hips, new Vector3(-0.095f, -0.06f, 0f));
+        Box("Ujung HotPants Kiri", lThigh, new Vector3(0f, -0.065f, 0f), new Vector3(0.145f, 0.14f, 0.155f), denimMat);
+        Box("Paha Kiri", lThigh, new Vector3(0f, -0.25f, 0f), new Vector3(0.118f, 0.26f, 0.125f), skinMat);
+        Box("Strap Paha Kiri", lThigh, new Vector3(0f, -0.22f, 0f), new Vector3(0.130f, 0.04f, 0.136f), leatherMat);
+        var lShin = Node("LeftShin", lThigh, new Vector3(0f, -0.385f, 0f));
+        Box("Betis Kiri", lShin, new Vector3(0f, -0.16f, 0f), new Vector3(0.096f, 0.31f, 0.105f), skinMat);
+        Box("Kaos Kaki Kiri", lShin, new Vector3(0f, -0.305f, 0f), new Vector3(0.104f, 0.08f, 0.112f), sockMat);
+        Box("Sepatu Boot Kiri", lShin, new Vector3(0f, -0.38f, 0.045f), new Vector3(0.118f, 0.095f, 0.22f), bootMat);
+
+        // Articulated Right Leg
+        var rThigh = Node("RightThigh", hips, new Vector3(0.095f, -0.06f, 0f));
+        Box("Ujung HotPants Kanan", rThigh, new Vector3(0f, -0.065f, 0f), new Vector3(0.145f, 0.14f, 0.155f), denimMat);
+        Box("Paha Kanan", rThigh, new Vector3(0f, -0.25f, 0f), new Vector3(0.118f, 0.26f, 0.125f), skinMat);
+        Box("Strap Paha Kanan", rThigh, new Vector3(0f, -0.22f, 0f), new Vector3(0.130f, 0.04f, 0.136f), leatherMat);
+        Box("Pouch Paha Kanan", rThigh, new Vector3(0.072f, -0.22f, 0f), new Vector3(0.036f, 0.10f, 0.075f), leatherMat);
+        var rShin = Node("RightShin", rThigh, new Vector3(0f, -0.385f, 0f));
+        Box("Betis Kanan", rShin, new Vector3(0f, -0.16f, 0f), new Vector3(0.096f, 0.31f, 0.105f), skinMat);
+        Box("Kaos Kaki Kanan", rShin, new Vector3(0f, -0.305f, 0f), new Vector3(0.104f, 0.08f, 0.112f), sockMat);
+        Box("Sepatu Boot Kanan", rShin, new Vector3(0f, -0.38f, 0.045f), new Vector3(0.118f, 0.095f, 0.22f), bootMat);
+
+        movement.BindAvatar(new PlayerController.AvatarRig
+        {
+            Root = root,
+            Hips = hips,
+            Torso = torso,
+            Head = head,
+            Ponytail = ponytail,
+            PonytailTip = ponytailTip,
+            LeftUpperArm = lUpperArm,
+            LeftForeArm = lForeArm,
+            RightUpperArm = rUpperArm,
+            RightForeArm = rForeArm,
+            LeftThigh = lThigh,
+            LeftShin = lShin,
+            RightThigh = rThigh,
+            RightShin = rShin
+        });
     }
 
     private void BuildCity(int levelSeedOffset)
     {
         var city = Node("Skyline", transform, Vector3.zero);
         var random = new System.Random(841 + levelSeedOffset * 97);
-        for (int row = 0; row < 8; row++)
+
+        // Layer 1: Midground detailed city towers with penthouses, water towers, billboards & beacons
+        for (int row = 0; row < 9; row++)
         for (int lane = -4; lane <= 4; lane++)
         {
             if (Mathf.Abs(lane) <= 1 && row >= 0 && row < 6) continue;
-            float x = lane * 20f + (float)random.NextDouble() * 7f;
-            float z = row * 19f - 22f + (float)random.NextDouble() * 8f;
-            float height = -7f - (float)random.NextDouble() * 28f;
+            float x = lane * 19.5f + (float)random.NextDouble() * 6.5f;
+            float z = row * 18.5f - 22f + (float)random.NextDouble() * 7.5f;
+            float height = -6f - (float)random.NextDouble() * 26f;
             var tower = Instantiate(buildingPrefab, city);
             tower.name = "Menara Skyline";
             tower.transform.localPosition = new Vector3(x, height, z);
-            tower.transform.localRotation = Quaternion.Euler(0, lane * 3f, 0);
-            float width = 0.68f + (float)random.NextDouble() * 0.54f;
-            tower.transform.localScale = new Vector3(width, 0.78f, width);
+            tower.transform.localRotation = Quaternion.Euler(0, lane * 2.8f, 0);
+            float width = 0.68f + (float)random.NextDouble() * 0.56f;
+            tower.transform.localScale = new Vector3(width, 0.78f + (float)random.NextDouble() * 0.28f, width);
             foreach (var collider in tower.GetComponentsInChildren<Collider>())
                 collider.enabled = false;
             if (skylineWindowMaterial != null)
@@ -227,28 +348,121 @@ public sealed partial class ParkourLevel : MonoBehaviour
                 Box("Penthouse", tower.transform, new Vector3(-2.5f, 1.6f, 1f), new Vector3(5f, 2.2f, 4f), steel);
                 if (lane % 2 == 0)
                 {
-                    // Tall skyline mast with pulsing aviation warning beacon
-                    Box("Antena", tower.transform, new Vector3(1.5f, 4.2f, -1f), new Vector3(0.28f, 6.5f, 0.28f), steel);
-                    var lamp = Point("Beacon Antena", tower.transform, new Vector3(1.5f, 7.6f, -1f), activeTheme.AccentPrimary, 2.2f, 10f);
+                    Box("Antena", tower.transform, new Vector3(1.5f, 4.2f, -1f), new Vector3(0.28f, 6.8f, 0.28f), steel);
+                    var lamp = Point("Beacon Antena", tower.transform, new Vector3(1.5f, 7.8f, -1f), activeTheme.AccentPrimary, 2.2f, 10f);
                     ambientMotion.RegisterBeacon(lamp, 2.2f, 1.8f + (float)random.NextDouble() * 1.2f, (float)random.NextDouble() * 6.28f);
                 }
             }
+            else if (Mathf.Abs(lane) == 2 && row < 6)
+            {
+                // Urban architectural billboard facing inward slightly (away from gameplay path)
+                float faceX = lane > 0 ? -3.4f : 3.4f;
+                Box("Papan Reklame", tower.transform, new Vector3(faceX, -1.8f, 0f), new Vector3(0.35f, 3.2f, 6.2f), steel);
+                Box("Aksen Reklame", tower.transform, new Vector3(faceX + (lane > 0 ? -0.2f : 0.2f), -1.8f, 0f),
+                    new Vector3(0.08f, 2.4f, 5.4f), (row % 3 == 0) ? amber : mint);
+            }
+            else if (row % 3 == 1)
+            {
+                // Rooftop water tank silhouette for grounded urban realism
+                Cylinder("Menara Air", tower.transform, new Vector3(2.2f, 2.0f, 1.8f), new Vector3(2.1f, 2.0f, 2.1f), trim);
+            }
+        }
+
+        // Layer 2: Distant parallax horizon megastructures fading softly into atmospheric fog
+        var horizon = Node("Horizon Megastructures", transform, Vector3.zero);
+        for (int i = 0; i < 18; i++)
+        {
+            float angle = (i / 18f) * Mathf.PI * 2f;
+            float dist = 105f + (float)random.NextDouble() * 32f;
+            float hx = Mathf.Cos(angle) * dist;
+            float hz = 38f + Mathf.Sin(angle) * dist;
+            float hw = 14f + (float)random.NextDouble() * 14f;
+            float hh = 55f + (float)random.NextDouble() * 65f;
+            Box("Gedung Jauh", horizon, new Vector3(hx, -20f + hh * 0.5f, hz), new Vector3(hw, hh, hw),
+                skylineWindowMaterial != null ? skylineWindowMaterial : steel, false);
         }
     }
 
     private void BuildAmbientDrones()
     {
         var group = Node("Drones", transform, Vector3.zero);
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
         {
             var drone = Node($"Sky Drone {i + 1}", group, Vector3.zero);
             Box("Rangka Drone", drone, Vector3.zero, new Vector3(0.75f, 0.16f, 1.15f), steel);
             Box("Lampu Depan", drone, new Vector3(0f, 0f, 0.60f), new Vector3(0.45f, 0.08f, 0.06f), mint);
             Box("Lampu Belakang", drone, new Vector3(0f, 0f, -0.60f), new Vector3(0.35f, 0.08f, 0.06f), amber);
-            float altitude = 11f + i * 5.5f;
+            float altitude = 11f + i * 4.8f;
             float rx = 20f + i * 9f;
-            float rz = 26f + i * 11f;
-            ambientMotion.RegisterDrone(drone, new Vector3((i - 1) * 8f, altitude, 28f + i * 14f), rx, rz, 0.14f + i * 0.04f, i * 2.1f, 0.9f);
+            float rz = 26f + i * 10f;
+            ambientMotion.RegisterDrone(drone, new Vector3((i - 1.5f) * 7f, altitude, 28f + i * 12f), rx, rz, 0.13f + i * 0.035f, i * 1.6f, 0.9f);
+        }
+    }
+
+    private void BuildBirdFlocks()
+    {
+        var flockGroup = Node("Burung Kota", transform, Vector3.zero);
+        for (int f = 0; f < 2; f++)
+        {
+            Vector3 center = new Vector3(f == 0 ? -16f : 18f, 14f + f * 5f, 22f + f * 28f);
+            for (int b = 0; b < 4; b++)
+            {
+                var bird = Node($"Burung {f + 1}-{b + 1}", flockGroup, center);
+                Box("Badan Burung", bird, Vector3.zero, new Vector3(0.14f, 0.10f, 0.34f), steel);
+                var lWing = Node("Sayap Kiri", bird, new Vector3(-0.06f, 0.02f, 0f));
+                Box("Bulu Kiri", lWing, new Vector3(-0.24f, 0f, 0f), new Vector3(0.48f, 0.04f, 0.18f), steel);
+                var rWing = Node("Sayap Kanan", bird, new Vector3(0.06f, 0.02f, 0f));
+                Box("Bulu Kanan", rWing, new Vector3(0.24f, 0f, 0f), new Vector3(0.48f, 0.04f, 0.18f), steel);
+                ambientMotion.RegisterBird(bird, lWing, rWing, center + new Vector3((b - 1.5f) * 1.8f, b * 0.4f, b * 1.2f),
+                    16f + b * 2.5f, 20f + b * 3f, 0.22f + f * 0.05f, b * 0.42f + f * 3.1f, 6.8f + b * 0.6f, 0.7f);
+            }
+        }
+    }
+
+    private GameObject GetCoinTemplateAndHideOriginals()
+    {
+        GameObject template = null;
+        if (coins != null)
+        {
+            foreach (var c in coins)
+            {
+                if (c != null)
+                {
+                    if (template == null) template = c;
+                    c.SetActive(false);
+                }
+            }
+        }
+        return template;
+    }
+
+    private void SpawnCoinLine(GameObject template, List<GameObject> list, Transform parent, Vector3 localStart, Vector3 localEnd, int count)
+    {
+        if (template == null || count <= 0) return;
+        for (int i = 0; i < count; i++)
+        {
+            float t = count == 1 ? 0.5f : (float)i / (count - 1);
+            var c = Instantiate(template, parent);
+            c.name = $"Coin {list.Count + 1:00}";
+            c.transform.localPosition = Vector3.Lerp(localStart, localEnd, t);
+            c.SetActive(true);
+            list.Add(c);
+        }
+    }
+
+    private void SpawnCoinArc(GameObject template, List<GameObject> list, Transform parent, Vector3 localStart, Vector3 localEnd, float arcHeight, int count)
+    {
+        if (template == null || count <= 0) return;
+        for (int i = 0; i < count; i++)
+        {
+            float t = count == 1 ? 0.5f : (float)i / (count - 1);
+            Vector3 p = Vector3.Lerp(localStart, localEnd, t);
+            p.y += Mathf.Sin(t * Mathf.PI) * arcHeight;
+            var c = Instantiate(template, parent);
+            c.name = $"Coin {list.Count + 1:00}";
+            c.transform.localPosition = p;
+            c.SetActive(true);
+            list.Add(c);
         }
     }
 
@@ -258,99 +472,106 @@ public sealed partial class ParkourLevel : MonoBehaviour
         // Hide Level 1 scene rooftops & coins without destroying them
         foreach (var r in rooftops)
             if (r != null) r.gameObject.SetActive(false);
-        GameObject coinTemplate = null;
-        if (coins != null)
-        {
-            foreach (var c in coins)
-            {
-                if (c != null)
-                {
-                    if (coinTemplate == null) coinTemplate = c;
-                    c.SetActive(false);
-                }
-            }
-        }
+        GameObject coinTemplate = GetCoinTemplateAndHideOriginals();
 
         var levelRoot = Node($"Level {level:00} - {theme.Title}", transform, Vector3.zero);
 
         Vector3[] positions;
         string[] labels;
+        int[] hurdleIndices;
         int[] sweeperIndices;
+        int[] slideIndices;
         int[] bounceIndices;
         int[] platformPairs; // pairs: fromIdx, toIdx
         int[] checkpointIndices;
 
+        // Every level starts with an open runway (no slide gantry shoved in front of spawn!)
+        // Gaps tuned for walk/sprint + jump combos (flat sprint jump ≈ 6.15m).
+        // HangBars bridge high crossings smoothly for Ninja Warrior monkey-bar traversal!
+        int[] hangPairs = System.Array.Empty<int>();
         switch (level)
         {
-            case 2:
+            case 2: // Easy-Medium
                 positions = new[]
                 {
                     new Vector3(0f, 0f, 0f),
-                    new Vector3(0f, 0.6f, 16.2f),
-                    new Vector3(0f, 0.8f, 39.2f),
-                    new Vector3(0f, 5.2f, 55.2f),
-                    new Vector3(0f, 5.2f, 71.2f)
+                    new Vector3(0f, 0.4f, 15.2f),
+                    new Vector3(0f, 0.4f, 36.2f),
+                    new Vector3(0f, 4.6f, 51.2f),
+                    new Vector3(0f, 4.9f, 66.5f)
                 };
-                labels = new[] { "MULAI", "PALANG", "PLATFORM", "BOUNCE", "PORTAL" };
-                sweeperIndices = new[] { 1, 3 };
+                labels = new[] { "RUN", "PALANG", "COMBO", "LUNCUR", "PORTAL" };
+                hurdleIndices = new[] { 2 };
+                sweeperIndices = new[] { 1 };
+                slideIndices = new[] { 3 };
                 bounceIndices = new[] { 2 };
                 platformPairs = new[] { 1, 2 };
+                hangPairs = new[] { 1, 2 };
                 checkpointIndices = new[] { 2, 3 };
                 break;
 
-            case 3:
+            case 3: // Medium
                 positions = new[]
                 {
                     new Vector3(0f, 0f, 0f),
-                    new Vector3(-7.5f, 0.5f, 16.0f),
-                    new Vector3(7.5f, 1.0f, 34.0f),
-                    new Vector3(0f, 5.8f, 52.0f),
-                    new Vector3(0f, 10.6f, 68.2f)
+                    new Vector3(-7.5f, 0.4f, 18.5f),
+                    new Vector3(-7.5f, 4.6f, 33.5f),
+                    new Vector3(0f, 5.0f, 52.0f),
+                    new Vector3(0f, 9.2f, 67.0f)
                 };
-                labels = new[] { "MULAI", "MIRING", "SENJA", "BOUNCE", "PORTAL" };
-                sweeperIndices = new[] { 1, 2, 3 };
-                bounceIndices = new[] { 2, 3 };
-                platformPairs = new[] { 0, 1 };
-                checkpointIndices = new[] { 2, 3 };
+                labels = new[] { "RUN", "BOUNCE", "PALANG", "COMBO", "PORTAL" };
+                hurdleIndices = new[] { 1, 3 };
+                sweeperIndices = new[] { 2 };
+                slideIndices = new[] { 3 };
+                bounceIndices = new[] { 1, 3 };
+                platformPairs = new[] { 0, 1, 2, 3 };
+                hangPairs = new[] { 2, 3 };
+                checkpointIndices = new[] { 1, 3 };
                 break;
 
-            case 4:
+            case 4: // Hard
                 positions = new[]
                 {
                     new Vector3(0f, 0f, 0f),
-                    new Vector3(8f, 0.5f, 17f),
-                    new Vector3(-8f, 0.9f, 38f),
-                    new Vector3(0f, 5.6f, 54f),
-                    new Vector3(8f, 5.8f, 75f),
-                    new Vector3(0f, 10.4f, 92f)
+                    new Vector3(0f, 0.4f, 15.4f),
+                    new Vector3(8.5f, 0.6f, 34.5f),
+                    new Vector3(8.5f, 4.8f, 49.8f),
+                    new Vector3(0f, 5.2f, 69.0f),
+                    new Vector3(0f, 9.5f, 84.2f)
                 };
-                labels = new[] { "MULAI", "ZIG-ZAG", "CROSSING", "BOUNCE", "DUAL", "PORTAL" };
-                sweeperIndices = new[] { 1, 4 };
+                labels = new[] { "RUN", "PALANG", "COMBO", "ORBIT", "PUNCAK", "PORTAL" };
+                hurdleIndices = new[] { 2, 4 };
+                sweeperIndices = new[] { 1, 3 };
+                slideIndices = new[] { 2, 4 };
                 bounceIndices = new[] { 2, 4 };
                 platformPairs = new[] { 1, 2, 3, 4 };
+                hangPairs = new[] { 1, 2 };
                 checkpointIndices = new[] { 2, 4 };
                 break;
 
-            default: // Level 5
+            default: // Level 5 — Master Finale
                 positions = new[]
                 {
                     new Vector3(0f, 0f, 0f),
-                    new Vector3(-9f, 0.6f, 17f),
-                    new Vector3(9f, 1.2f, 38f),
-                    new Vector3(0f, 6.0f, 56f),
-                    new Vector3(0f, 6.4f, 79f),
-                    new Vector3(0f, 11.4f, 96f)
+                    new Vector3(-8.5f, 0.5f, 19.0f),
+                    new Vector3(-8.5f, 4.8f, 34.2f),
+                    new Vector3(8.5f, 5.2f, 54.5f),
+                    new Vector3(8.5f, 5.6f, 69.8f),
+                    new Vector3(8.5f, 10.0f, 85.0f)
                 };
-                labels = new[] { "MULAI", "SPRINT", "GAUNTLET", "ORBIT", "PUNCAK", "PORTAL" };
-                sweeperIndices = new[] { 1, 2, 3, 4 };
-                bounceIndices = new[] { 2, 4 };
-                platformPairs = new[] { 0, 1, 3, 4 };
-                checkpointIndices = new[] { 2, 3, 4 };
+                labels = new[] { "RUN", "GAUNTLET", "PALANG", "SPRINT", "FINALE", "PORTAL" };
+                hurdleIndices = new[] { 1, 3, 4 };
+                sweeperIndices = new[] { 2, 4 };
+                slideIndices = new[] { 1, 3 };
+                bounceIndices = new[] { 1, 4 };
+                platformPairs = new[] { 0, 1, 2, 3 };
+                hangPairs = new[] { 0, 1, 2, 3 };
+                checkpointIndices = new[] { 1, 3 };
                 break;
         }
 
         activeRooftops = new Transform[positions.Length];
-        var coinList = new System.Collections.Generic.List<GameObject>();
+        var coinList = new List<GameObject>();
 
         for (int i = 0; i < positions.Length; i++)
         {
@@ -358,37 +579,90 @@ public sealed partial class ParkourLevel : MonoBehaviour
             activeRooftops[i] = roof;
             DecorateRoof(roof, i, labels[i]);
 
-            // Place a coin on every rooftop except the very last (or put one right before the portal)
-            if (coinTemplate != null)
+            bool isLast = (i == positions.Length - 1);
+            bool hasSlide = System.Array.IndexOf(slideIndices, i) >= 0;
+            bool hasHurdle = System.Array.IndexOf(hurdleIndices, i) >= 0;
+            bool hasBounce = System.Array.IndexOf(bounceIndices, i) >= 0;
+
+            // Rich, readable coin trails guiding the player naturally through every obstacle!
+            if (isLast)
             {
-                var c = Instantiate(coinTemplate, roof);
-                c.name = $"Coin {i + 1:00}";
-                float coinZ = (i == positions.Length - 1) ? -2.2f : (i == 0 ? 1.5f : 0.2f);
-                float coinX = (i % 2 == 0) ? 0f : (i % 4 == 1 ? -1.4f : 1.4f);
-                c.transform.localPosition = new Vector3(coinX, RoofHeight + 1.15f, coinZ);
-                c.SetActive(true);
-                coinList.Add(c);
+                SpawnCoinLine(coinTemplate, coinList, roof, new Vector3(0f, RoofHeight + 1.15f, -3.5f), new Vector3(0f, RoofHeight + 1.15f, 0.2f), 4);
+            }
+            else if (hasSlide && hasHurdle)
+            {
+                SpawnCoinArc(coinTemplate, coinList, roof, new Vector3(0f, RoofHeight + 1.1f, -3.4f), new Vector3(0f, RoofHeight + 1.1f, -1.0f), 0.9f, 3);
+                SpawnCoinLine(coinTemplate, coinList, roof, new Vector3(0f, RoofHeight + 0.55f, 0.6f), new Vector3(0f, RoofHeight + 0.55f, 2.8f), 3);
+            }
+            else if (hasSlide)
+            {
+                SpawnCoinLine(coinTemplate, coinList, roof, new Vector3(0f, RoofHeight + 0.55f, -1.4f), new Vector3(0f, RoofHeight + 0.55f, 2.6f), 4);
+            }
+            else
+            {
+                SpawnCoinLine(coinTemplate, coinList, roof, new Vector3(0f, RoofHeight + 1.15f, -3.2f), new Vector3(0f, RoofHeight + 1.15f, 2.2f), 4);
+            }
+
+            if (hasBounce && i + 1 < positions.Length)
+            {
+                float dy = positions[i + 1].y - positions[i].y;
+                float dz = positions[i + 1].z - positions[i].z;
+                SpawnCoinArc(coinTemplate, coinList, roof, new Vector3(0f, RoofHeight + 2.2f, 5.6f),
+                    new Vector3(0f, dy + RoofHeight + 1.2f, dz - 5.6f), 2.3f, 3);
             }
         }
 
-        activeCoins = coinList.ToArray();
-        BuildCoins(activeCoins);
+        foreach (int idx in hurdleIndices)
+            if (idx < activeRooftops.Length)
+            {
+                bool hasSlide = System.Array.IndexOf(slideIndices, idx) >= 0;
+                BuildHurdle(activeRooftops[idx], hasSlide ? -2.2f : -2.6f);
+            }
+
+        foreach (int idx in slideIndices)
+            if (idx < activeRooftops.Length)
+            {
+                bool hasHurdle = System.Array.IndexOf(hurdleIndices, idx) >= 0;
+                BuildSlideBarrier(activeRooftops[idx], hasHurdle ? 1.55f : 0.8f);
+            }
 
         foreach (int idx in sweeperIndices)
             if (idx < activeRooftops.Length)
-                BuildSweeper(activeRooftops[idx], theme.SweeperSpeed + idx * 5f);
+                BuildSweeper(activeRooftops[idx], theme.SweeperSpeed + idx * 4f);
 
         for (int p = 0; p + 1 < platformPairs.Length; p += 2)
             BuildPlatform(activeRooftops[platformPairs[p]], activeRooftops[platformPairs[p + 1]], theme.PlatformSpeed, theme.PlatformWait);
+
+        for (int h = 0; h + 1 < hangPairs.Length; h += 2)
+            BuildHangBar(activeRooftops[hangPairs[h]], activeRooftops[hangPairs[h + 1]]);
 
         foreach (int idx in bounceIndices)
             if (idx < activeRooftops.Length)
                 BuildBouncePad(activeRooftops[idx]);
 
+        // Varied Ninja Warrior obstacles on open spaces (NO water tower!)
+        BuildBalanceBeam(activeRooftops[0], 0.9f, 4.4f);
+        if (activeRooftops.Length >= 3)
+        {
+            BuildJumpKicker(activeRooftops[0], (level % 2 == 0) ? -3.6f : 3.6f, 1.4f);
+            BuildPistonBumper(activeRooftops[2], -3.2f, 2.0f + level * 0.25f, 0.3f);
+            BuildSwingingPendulum(activeRooftops[2], -0.4f, 1.85f + level * 0.2f, level * 0.7f);
+            BuildSteppingPylons(activeRooftops[0], activeRooftops[1]);
+        }
+        if (activeRooftops.Length >= 5)
+        {
+            BuildPistonBumper(activeRooftops[3], -3.0f, 2.4f + level * 0.2f, 1.6f);
+            BuildBalanceBeam(activeRooftops[4], -1.6f, 4.0f);
+        }
+
+        // Rebuild coin count list after bonus tower coins are spawned
+        activeCoins = coinList.ToArray();
+        BuildCoins(activeCoins);
+
         BuildCheckpoints(activeRooftops, checkpointIndices);
 
         gate = BuildPortal(activeRooftops[activeRooftops.Length - 1], out aura, out portalLight);
-        start = Node("Titik Mulai", activeRooftops[0], new Vector3(0f, RoofHeight + 0.08f, -4.4f));
+        start = Node("Titik Mulai", activeRooftops[0], new Vector3(0f, RoofHeight + 0.08f, -4.5f));
     }
 
     private Transform CreateProceduralRoof(string name, Transform parent, Vector3 position)
@@ -497,6 +771,198 @@ public sealed partial class ParkourLevel : MonoBehaviour
         }
     }
 
+    private void BuildBalanceBeam(Transform roof, float zLocal, float length)
+    {
+        // Elevated architectural steel balance beam with bolted support bases and teal centerline guide
+        var beam = Node("Balok Keseimbangan", roof, new Vector3(0f, RoofHeight, zLocal));
+        Box("Tumpuan A", beam, new Vector3(0f, 0.26f, -length * 0.42f), new Vector3(0.95f, 0.52f, 0.52f), trim, true);
+        Box("Tumpuan B", beam, new Vector3(0f, 0.26f, length * 0.42f), new Vector3(0.95f, 0.52f, 0.52f), trim, true);
+        Box("Plat Tumpuan A", beam, new Vector3(0f, 0.04f, -length * 0.42f), new Vector3(1.18f, 0.08f, 0.74f), steel, true);
+        Box("Plat Tumpuan B", beam, new Vector3(0f, 0.04f, length * 0.42f), new Vector3(1.18f, 0.08f, 0.74f), steel, true);
+        Box("Badan Balok", beam, new Vector3(0f, 0.58f, 0f), new Vector3(0.76f, 0.16f, length), steel, true);
+        Box("Strip Tengah Balok", beam, new Vector3(0f, 0.675f, 0f), new Vector3(0.18f, 0.03f, length - 0.18f), mint);
+        Box("List Sisi Kiri", beam, new Vector3(-0.37f, 0.62f, 0f), new Vector3(0.06f, 0.08f, length - 0.12f), amber);
+        Box("List Sisi Kanan", beam, new Vector3(0.37f, 0.62f, 0f), new Vector3(0.06f, 0.08f, length - 0.12f), amber);
+    }
+
+    private void BuildPistonBumper(Transform roof, float zLocal, float speed, float phase)
+    {
+        // Dynamic lateral sliding bumper block riding a grounded recessed rail (knocks sideways, never resets!)
+        var rail = Node("Rel Piston Geser", roof, new Vector3(0f, RoofHeight, zLocal));
+        Box("Rangka Rel", rail, new Vector3(0f, 0.07f, 0f), new Vector3(7.4f, 0.14f, 0.76f), steel, true);
+        Box("Strip Rel", rail, new Vector3(0f, 0.15f, 0f), new Vector3(7.1f, 0.025f, 0.12f), amber);
+        for (int side = -1; side <= 1; side += 2)
+            Box("Stopper Rel", rail, new Vector3(side * 3.65f, 0.36f, 0f), new Vector3(0.28f, 0.72f, 0.88f), trim, true);
+
+        var block = Node("Blok Piston", rail, new Vector3(0f, 0.92f, 0f));
+        Box("Badan Piston", block, Vector3.zero, new Vector3(1.65f, 1.48f, 0.82f), steel);
+        Box("Panel Depan Piston", block, new Vector3(0f, 0f, -0.43f), new Vector3(1.42f, 1.24f, 0.06f), amber);
+        Box("Panel Belakang Piston", block, new Vector3(0f, 0f, 0.43f), new Vector3(1.42f, 1.24f, 0.06f), amber);
+        Box("Topi Piston", block, new Vector3(0f, 0.76f, 0f), new Vector3(1.72f, 0.09f, 0.88f), trim);
+
+        var hitCol = block.gameObject.AddComponent<BoxCollider>();
+        hitCol.size = new Vector3(1.68f, 1.50f, 0.88f);
+        hitCol.isTrigger = true;
+        Kinematic(block.gameObject).interpolation = RigidbodyInterpolation.Interpolate;
+        var trigger = block.gameObject.AddComponent<ParkourTrigger>();
+        trigger.Effect = ParkourTrigger.Action.Hazard;
+        trigger.KnockbackForce = 10.5f;
+
+        ambientMotion.RegisterSlider(block, Vector3.right, 2.55f, speed, phase);
+    }
+
+    private void BuildSteppingPylons(Transform from, Transform to)
+    {
+        // Rhythmic Ninja Warrior stepping pads staggered on the left side across a rooftop gap
+        Vector3 dir = to.position - from.position;
+        dir.y = 0f;
+        float gap = dir.magnitude - 12f;
+        if (gap < 2.2f) return;
+
+        Vector3 norm = dir.normalized;
+        Vector3 side = new Vector3(-norm.z, 0f, norm.x);
+        float baseY = Mathf.Max(from.position.y, to.position.y) + RoofHeight - 0.1f;
+        int count = Mathf.Clamp(Mathf.FloorToInt(gap / 2.2f), 2, 3);
+        var group = Node("Batu Loncatan", transform, Vector3.zero);
+
+        for (int i = 0; i < count; i++)
+        {
+            float t = (i + 1f) / (count + 1f);
+            float lateral = -2.4f + ((i % 2 == 0) ? -0.75f : 0.75f);
+            Vector3 p = Vector3.Lerp(from.position + norm * 6f, to.position - norm * 6f, t) + side * lateral;
+            p.y = baseY + Mathf.Sin(t * Mathf.PI) * 0.45f;
+
+            var pad = Node($"Pijakan {i + 1}", group, p);
+            Cylinder("Kolom Pijakan", pad, new Vector3(0f, -1.6f, 0f), new Vector3(0.55f, 1.6f, 0.55f), steel);
+            Cylinder("Dek Pijakan", pad, Vector3.zero, new Vector3(1.85f, 0.14f, 1.85f), trim);
+            Cylinder("Ring Pijakan", pad, new Vector3(0f, 0.15f, 0f), new Vector3(1.65f, 0.04f, 1.65f), (i % 2 == 0) ? mint : amber);
+
+            var col = pad.gameObject.AddComponent<BoxCollider>();
+            col.size = new Vector3(1.85f, 0.30f, 1.85f);
+            col.center = new Vector3(0f, 0.02f, 0f);
+        }
+    }
+
+    private void BuildJumpKicker(Transform roof, float sideX, float zLocal)
+    {
+        // Angled steel side kicker ramp with glowing edge trim for stylish side-route jumps
+        var ramp = Node("Ramp Kicker", roof, new Vector3(sideX, RoofHeight, zLocal));
+        Box("Dasar Ramp", ramp, new Vector3(0f, 0.22f, 0f), new Vector3(1.8f, 0.44f, 2.2f), trim, true);
+        var slope = Box("Papan Miring", ramp, new Vector3(0f, 0.52f, 0.25f), new Vector3(1.75f, 0.16f, 2.4f), steel, true);
+        slope.transform.localRotation = Quaternion.Euler(-22f, 0f, 0f);
+        var strip = Box("Strip Ramp", ramp, new Vector3(0f, 0.62f, 0.25f), new Vector3(1.45f, 0.04f, 2.2f), amber);
+        strip.transform.localRotation = Quaternion.Euler(-22f, 0f, 0f);
+    }
+
+    private void BuildHangBar(Transform from, Transform to)
+    {
+        // Overhead steel monkey-bar / zipline rack spanning beside the moving platform for Ninja Warrior traversal!
+        Vector3 dir = to.position - from.position;
+        dir.y = 0f;
+        Vector3 norm = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.forward;
+        Vector3 side = new Vector3(-norm.z, 0f, norm.x);
+        float maxComp = Mathf.Max(Mathf.Abs(norm.x), Mathf.Abs(norm.z));
+        float edgeDist = 6.0f / Mathf.Max(0.1f, maxComp);
+
+        // Anchor pillars slightly offset to the right side so it doesn't collide with the platform dock
+        float railY = Mathf.Max(from.position.y, to.position.y) + RoofHeight + 2.65f;
+        Vector3 startWorld = from.position + norm * (edgeDist - 0.8f) + side * 2.5f;
+        startWorld.y = railY;
+        Vector3 endWorld = to.position - norm * (edgeDist - 0.8f) + side * 2.5f;
+        endWorld.y = railY;
+
+        float spanLen = Vector3.Distance(startWorld, endWorld);
+        Vector3 mid = (startWorld + endWorld) * 0.5f;
+        Quaternion rot = Quaternion.LookRotation((endWorld - startWorld).normalized, Vector3.up);
+
+        var rack = Node("Monkey Bar Hang", transform, mid);
+        rack.rotation = rot;
+
+        // Main steel overhead rail bar
+        Box("Rel Gantung", rack, Vector3.zero, new Vector3(0.18f, 0.16f, spanLen), steel, false);
+        Box("Strip Rel", rack, new Vector3(0f, 0.10f, 0f), new Vector3(0.10f, 0.04f, spanLen - 0.4f), mint, false);
+
+        // Crossbar rungs along the rail
+        int rungs = Mathf.Max(3, Mathf.FloorToInt(spanLen / 1.4f));
+        for (int i = 0; i <= rungs; i++)
+        {
+            float z = Mathf.Lerp(-spanLen * 0.46f, spanLen * 0.46f, (float)i / rungs);
+            Box("Anak Tangga Gantung", rack, new Vector3(0f, -0.05f, z), new Vector3(1.1f, 0.07f, 0.08f), amber, false);
+        }
+
+        // Grounded entry & exit support posts with bolted baseplates
+        Box("Tiang Gantung A", rack, new Vector3(0f, -1.35f, -spanLen * 0.5f), new Vector3(0.24f, 2.7f, 0.24f), steel, false);
+        Box("Plat Gantung A", rack, new Vector3(0f, -2.66f, -spanLen * 0.5f), new Vector3(0.58f, 0.09f, 0.58f), trim, false);
+        Box("Tiang Gantung B", rack, new Vector3(0f, -1.35f, spanLen * 0.5f), new Vector3(0.24f, 2.7f, 0.24f), steel, false);
+        Box("Plat Gantung B", rack, new Vector3(0f, -2.66f, spanLen * 0.5f), new Vector3(0.58f, 0.09f, 0.58f), trim, false);
+
+        // Generous grab trigger volume near the entry/rail
+        var grabTrigger = MakeTrigger("Sensor Gantung", rack, new Vector3(0f, -0.35f, -spanLen * 0.15f),
+            new Vector3(1.9f, 1.55f, spanLen * 0.72f), ParkourTrigger.Action.HangBar);
+        grabTrigger.HangStartWorld = startWorld;
+        grabTrigger.HangEndWorld = endWorld;
+    }
+
+    private void BuildSwingingPendulum(Transform roof, float zLocal, float speed, float phase)
+    {
+        // Ninja Warrior swinging bumper: widened pillars & raised clearance so it NEVER clips the rooftop!
+        var frame = Node("Gantry Pendulum", roof, new Vector3(0f, RoofHeight, zLocal));
+        for (int side = -1; side <= 1; side += 2)
+        {
+            Box("Tiang Pendulum", frame, new Vector3(side * 4.75f, 2.8f, 0f), new Vector3(0.26f, 5.6f, 0.34f), steel, true);
+            Box("Plat Pendulum", frame, new Vector3(side * 4.75f, 0.08f, 0f), new Vector3(0.68f, 0.16f, 0.72f), trim, true);
+        }
+        Box("Palang Atas Pendulum", frame, new Vector3(0f, 5.5f, 0f), new Vector3(9.8f, 0.30f, 0.38f), steel, true);
+        Box("Strip Atas Pendulum", frame, new Vector3(0f, 5.68f, 0f), new Vector3(9.6f, 0.04f, 0.16f), mint);
+
+        var pivot = Node("Pivot Pendulum", frame, new Vector3(0f, 5.35f, 0f));
+        Box("Kabel Pendulum", pivot, new Vector3(0f, -1.85f, 0f), new Vector3(0.10f, 3.7f, 0.10f), trim);
+
+        var bumper = Node("Bumper Pendulum", pivot, new Vector3(0f, -3.72f, 0f));
+        Cylinder("Tabung Bumper", bumper, Vector3.zero, new Vector3(1.28f, 0.65f, 1.28f), amber);
+        Cylinder("Ring Bumper", bumper, Vector3.zero, new Vector3(1.36f, 0.14f, 1.36f), steel);
+        var hitCol = bumper.gameObject.AddComponent<BoxCollider>();
+        hitCol.size = new Vector3(1.32f, 1.28f, 1.32f);
+        hitCol.isTrigger = true;
+        Kinematic(bumper.gameObject).interpolation = RigidbodyInterpolation.Interpolate;
+        var trigger = bumper.gameObject.AddComponent<ParkourTrigger>();
+        trigger.Effect = ParkourTrigger.Action.Hazard;
+        trigger.KnockbackForce = 11.2f;
+
+        ambientMotion.RegisterPendulum(pivot, 42f, speed, phase);
+    }
+
+    private void BuildHurdle(Transform roof, float zLocal)
+    {
+        // Waist-high vault barrier (0.82m tall): players can jump over OR trigger smooth Vector-style speed vault!
+        var hurdle = Node("Hurdle Vault", roof, new Vector3(0f, RoofHeight, zLocal));
+        Box("Balok Hurdle", hurdle, new Vector3(0f, 0.41f, 0f), new Vector3(5.2f, 0.82f, 0.40f), steel, true);
+        Box("Strip Atas Hurdle", hurdle, new Vector3(0f, 0.84f, 0f), new Vector3(5.28f, 0.09f, 0.46f), amber);
+        Box("Aksen Depan Hurdle", hurdle, new Vector3(0f, 0.42f, -0.22f), new Vector3(4.8f, 0.14f, 0.04f), mint);
+        for (int side = -1; side <= 1; side += 2)
+            Box("Kaki Hurdle", hurdle, new Vector3(side * 2.4f, 0.12f, 0f), new Vector3(0.45f, 0.24f, 0.65f), trim, true);
+        MakeTrigger("Sensor Vault", hurdle, new Vector3(0f, 0.52f, -0.45f), new Vector3(5.0f, 1.05f, 0.85f),
+            ParkourTrigger.Action.Vault);
+        Sign(hurdle, new Vector3(0f, 0.48f, -0.28f), "VAULT / JUMP", false);
+    }
+
+    private void BuildSlideBarrier(Transform roof, float zLocal)
+    {
+        // Overhead steel gantry with 1.12m clearance: blocks standing (1.74m), lets slide (0.88m) pass cleanly.
+        var barrier = Node("Palang Slide", roof, new Vector3(0f, RoofHeight, zLocal));
+        for (int side = -1; side <= 1; side += 2)
+        {
+            Box("Tiang Slide", barrier, new Vector3(side * 3.15f, 1.35f, 0f), new Vector3(0.28f, 2.7f, 0.34f), steel, true);
+            Box("Kaki Slide", barrier, new Vector3(side * 3.15f, 0.10f, 0f), new Vector3(0.46f, 0.20f, 0.56f), trim, true);
+            Box("Aksen Tiang", barrier, new Vector3(side * 3.00f, 0.65f, -0.18f), new Vector3(0.08f, 0.9f, 0.04f), mint);
+        }
+
+        // Main blocking overhead beam: bottom at local y = 1.12m, top at y = 2.62m (no repetitive sign spam!)
+        Box("Balok Atas Slide", barrier, new Vector3(0f, 1.87f, 0f), new Vector3(6.1f, 1.50f, 0.42f), steel, true);
+        Box("Strip Bawah Slide", barrier, new Vector3(0f, 1.15f, -0.22f), new Vector3(5.9f, 0.14f, 0.04f), amber);
+        Box("Strip Atas Slide", barrier, new Vector3(0f, 2.55f, -0.22f), new Vector3(5.9f, 0.09f, 0.04f), amber);
+    }
+
     private void BuildSweeper(Transform roof, float speedDegrees)
     {
         var axle = Node("Palang Berputar", roof, new Vector3(0, 1.18f, -0.55f));
@@ -517,11 +983,14 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
     private void BuildPlatform(Transform from, Transform to, float speed, float waitTime)
     {
-        Vector3 dir = (to.position - from.position);
+        Vector3 dir = to.position - from.position;
         dir.y = 0f;
         Vector3 norm = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.forward;
-        var start = Node("Dock A", from, new Vector3(norm.x * 8.4f, 0.26f, norm.z * 8.4f));
-        var end = Node("Dock B", to, new Vector3(-norm.x * 8.4f, 0.26f, -norm.z * 8.4f));
+        float maxComp = Mathf.Max(Mathf.Abs(norm.x), Mathf.Abs(norm.z));
+        float edgeDist = 6.0f / Mathf.Max(0.1f, maxComp);
+        float dockOffset = edgeDist + 2.3f;
+        var start = Node("Dock A", from, new Vector3(norm.x * dockOffset, 0.26f, norm.z * dockOffset));
+        var end = Node("Dock B", to, new Vector3(-norm.x * dockOffset, 0.26f, -norm.z * dockOffset));
         var platform = Node("Moving Platform", transform, start.position);
         var collider = platform.gameObject.AddComponent<BoxCollider>();
         collider.size = new Vector3(4.25f, 0.47f, 4.85f);
@@ -551,6 +1020,7 @@ public sealed partial class ParkourLevel : MonoBehaviour
         var bounce = MakeTrigger("Sensor Trampolin", pad, new Vector3(0, 0.325f, 0), new Vector3(2.25f, 0.65f, 1.65f),
             ParkourTrigger.Action.Bounce);
         bounce.PadTop = padTop.transform;
+        bounce.BounceSpeed = 19.6f;
         Sign(roof, new Vector3(-2.9f, 1.35f, 3.85f), "INJAK BOUNCE PAD");
     }
 
@@ -588,16 +1058,16 @@ public sealed partial class ParkourLevel : MonoBehaviour
         Box("Daun Gerbang", gate, new Vector3(0, 1.52f, 0), new Vector3(3.95f, 3.04f, 0.36f), steel, true);
         for (int slat = 1; slat <= 8; slat++)
             Box("Panel Gerbang", gate, new Vector3(0, slat * 0.34f, -0.196f), new Vector3(3.72f, 0.08f, 0.038f), amber);
-        Sign(gate, new Vector3(0, 1.45f, -0.24f), "BUTUH 4 KOIN", false);
+        Sign(gate, new Vector3(0, 1.45f, -0.24f), "FINISH", false);
         Kinematic(gate.gameObject);
         var animator = portal.gameObject.AddComponent<Animator>();
         animator.runtimeAnimatorController = gateController;
         animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         animator.fireEvents = false;
         animator.applyRootMotion = false;
-        MakeTrigger("Sensor Gerbang", portal, new Vector3(0, 1.05f, -0.87f), new Vector3(3.8f, 2.1f, 0.95f),
+        MakeTrigger("Sensor Gerbang", portal, new Vector3(0, 1.25f, -2.6f), new Vector3(5.6f, 2.5f, 2.2f),
             ParkourTrigger.Action.PortalApproach);
-        MakeTrigger("Garis Finish", portal, new Vector3(0, 1.1f, 1.05f), new Vector3(3.4f, 2.2f, 1.15f), ParkourTrigger.Action.Portal);
+        MakeTrigger("Garis Finish", portal, new Vector3(0, 1.1f, 0.9f), new Vector3(3.8f, 2.2f, 1.4f), ParkourTrigger.Action.Portal);
 
         beacon = Point("Lampu Portal", portal, new Vector3(0, 2.92f, -0.36f), Warm, 4.2f, 7f);
         if (portalEnergyMaterial != null)

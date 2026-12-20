@@ -27,6 +27,8 @@ public sealed class ParkourRun : MonoBehaviour
     private string pendingRespawn;
     private bool paused;
     private bool finished;
+    private bool gateOpened;
+    private bool threeStarAlerted;
     private bool restoreCursorLock;
 
     private void Awake()
@@ -39,7 +41,9 @@ public sealed class ParkourRun : MonoBehaviour
     {
         checkpoint = InitialSpawn;
         score.CoinCollected += OnCoinCollected;
-        ShowMessage($"LV {LevelNumber:00} · {LevelTitle} — Kumpulkan {score.TotalCollectibles} koin.", 4.5f);
+        if (PortalEnergyMaterial != null)
+            PortalEnergyMaterial.SetFloat(ActiveAmountId, 0.35f);
+        ShowMessage($"LV {LevelNumber:00} · {LevelTitle} — Kumpulkan koin untuk rating ★ (80%+ = 3★)!", 4.5f);
     }
 
     private void Update()
@@ -83,6 +87,7 @@ public sealed class ParkourRun : MonoBehaviour
             }
         }
 
+        Hud.UpdateSlideGauge(player.SlideRemainingNormalized, player.SlideCooldownNormalized);
         Hud.TickAnimations(Time.unscaledDeltaTime);
     }
 
@@ -98,6 +103,12 @@ public sealed class ParkourRun : MonoBehaviour
     {
         if (!finished && !paused && pendingRespawn == null)
             pendingRespawn = message;
+    }
+
+    public void NotifyBump(string message)
+    {
+        if (!finished && !paused && pendingRespawn == null)
+            ShowMessage(message, 1.4f);
     }
 
     public void ToggleHelp()
@@ -121,23 +132,44 @@ public sealed class ParkourRun : MonoBehaviour
 
     public void ApproachFinish()
     {
-        if (!score.HasAllCoins)
-            ShowMessage($"Portal terkunci. Sisa {score.TotalCollectibles - score.Collected} koin.", 3f);
+        if (!gateOpened)
+        {
+            gateOpened = true;
+            if (Gate != null) Gate.SetBool(GateOpen, true);
+            if (PortalAura != null) PortalAura.Play();
+            if (PortalEnergyMaterial != null)
+                PortalEnergyMaterial.SetFloat(ActiveAmountId, score.StarRating >= 3 ? 1f : 0.72f);
+            if (PortalLight != null)
+                PortalLight.color = score.StarRating >= 3 ? new Color(0.22f, 1f, 0.8f) : new Color(0.55f, 0.92f, 1f);
+        }
+
+        int stars = score.StarRating;
+        if (stars >= 3)
+            ShowMessage("Portal terbuka penuh! (3★ siap diraih)", 2.5f);
+        else
+            ShowMessage($"Portal terbuka — Koin {score.Collected}/{score.TotalCollectibles} ({score.Percentage}% · {stars}★)", 2.6f);
     }
 
     public void EnterFinish()
     {
         if (paused || finished || pendingRespawn != null) return;
 
-        if (!score.HasAllCoins) return;
-
         finished = true;
         player.SetControlsPaused(true);
         if (RadarCamera != null) RadarCamera.enabled = false;
         PlayerController.SetCursorLocked(false);
+
+        int collected = score.Collected;
+        int total = score.TotalCollectibles;
+        int pct = score.Percentage;
+        int stars = score.StarRating;
         bool hasNext = LevelNumber < ParkourLevelCatalog.MaxLevel;
-        string summary = $"Level {LevelNumber:00} · {LevelTitle}\nSkor {score.Score}\nKolektibel {score.Collected}/{score.TotalCollectibles}\nWaktu {FormatTime(elapsed)}";
-        Hud.ShowVictory(summary, hasNext);
+        string summary =
+            $"Level {LevelNumber:00}  ·  {LevelTitle}\n" +
+            $"Koin  {collected} / {total}  ({pct}%)\n" +
+            $"Skor  {score.Score}    •    Waktu  {FormatTime(elapsed)}";
+
+        Hud.ShowVictory(summary, stars, hasNext);
     }
 
     public void Restart()
@@ -163,24 +195,34 @@ public sealed class ParkourRun : MonoBehaviour
 
     private void OnCoinCollected(Vector3 position)
     {
-        for (int index = 0; index < 22; index++)
+        for (int index = 0; index < 18; index++)
         {
             var emission = new ParticleSystem.EmitParams
             {
                 position = position,
-                velocity = Random.insideUnitSphere * 3.4f + Vector3.up * 1.6f,
-                startColor = new Color(1f, 0.78f, 0.22f)
+                velocity = Random.insideUnitSphere * 3.6f + Vector3.up * 1.9f,
+                startColor = new Color(1f, 0.84f, 0.28f)
             };
-            CoinSparkles.Emit(emission, 1);
+            if (CoinSparkles != null) CoinSparkles.Emit(emission, 1);
         }
 
-        if (!score.HasAllCoins) return;
-        Gate.SetBool(GateOpen, true);
-        PortalLight.color = new Color(0.22f, 1f, 0.8f);
+        Hud.PulseScoreLabel();
+
+        int stars = score.StarRating;
         if (PortalEnergyMaterial != null)
-            PortalEnergyMaterial.SetFloat(ActiveAmountId, 1f);
-        PortalAura.Play();
-        ShowMessage("Portal terbuka. Lanjut ke gerbang di atap tertinggi.", 5f);
+            PortalEnergyMaterial.SetFloat(ActiveAmountId, Mathf.Lerp(0.35f, 1.0f, score.Percentage / 100f));
+
+        if (!threeStarAlerted && stars >= 3)
+        {
+            threeStarAlerted = true;
+            if (PortalLight != null) PortalLight.color = new Color(0.22f, 1f, 0.8f);
+            if (PortalAura != null) PortalAura.Play();
+            ShowMessage($"Mantap! {score.Percentage}% koin — 3★ tercapai!", 3.2f);
+        }
+        else if (score.HasAllCoins)
+        {
+            ShowMessage($"Sempurna! Semua {score.TotalCollectibles} koin terkumpul!", 3.5f);
+        }
     }
 
     private void OnDestroy()

@@ -13,9 +13,12 @@ public sealed class ParkourHud : IDisposable
     private static readonly Color Mist = new(0.69f, 0.81f, 0.85f);
     private static readonly Color Aqua = new(0.34f, 0.98f, 0.83f);
     private static readonly Color Paper = new(0.96f, 0.99f, 1f);
+    private static readonly Color Gold = new(1f, 0.84f, 0.22f);
+    private static readonly Color SlateStar = new(0.18f, 0.26f, 0.32f, 0.85f);
     private readonly TMP_FontAsset font;
     private readonly RectTransform safe;
     private readonly Sprite circle;
+    private readonly Sprite starSprite;
     private readonly GameObject touchControls;
     private readonly GameObject help;
     private readonly GameObject victory;
@@ -25,11 +28,20 @@ public sealed class ParkourHud : IDisposable
     private readonly TMP_Text desktopHint;
     private readonly TMP_Text cameraModeLabel;
     private readonly TMP_Text nextLevelButtonLabel;
+    private readonly TMP_Text starCaptionLabel;
+    private readonly Image[] starImages = new Image[3];
+    private readonly RectTransform[] starRects = new RectTransform[3];
+    private readonly GameObject slideGaugeObj;
+    private readonly Image slideGaugeFill;
     private readonly PlayerController boundPlayer;
     private readonly CanvasGroup noticeGroup;
     private readonly Image respawnFlash;
     private float targetNoticeAlpha;
     private float flashAlpha;
+    private float scorePulse;
+    private float victoryAnimTime;
+    private int earnedStars;
+    private bool victoryAnimActive;
     private bool modalOpen;
     private bool disposed;
 
@@ -43,6 +55,7 @@ public sealed class ParkourHud : IDisposable
         font = fontAsset;
         boundPlayer = player;
         circle = CreateCircle();
+        starSprite = CreateStarSprite();
         var canvas = new GameObject("HUD", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
         var scaler = canvas.GetComponent<CanvasScaler>();
@@ -61,12 +74,12 @@ public sealed class ParkourHud : IDisposable
 
         Vector2 left = Vector2.up;
         Vector2 right = Vector2.one;
-        var stats = Rect("Skor, Koin dan Timer", safe, left, left, new Vector2(24, -22), new Vector2(246, 148));
+        var stats = Rect("Skor, Koin dan Timer", safe, left, left, new Vector2(24, -22), new Vector2(272, 152));
         Image(stats, Ink);
-        Image(Rect("Aksen HUD", stats, left, left, Vector2.zero, new Vector2(3, 148)), Aqua);
-        Label("Judul", stats, $"LV {run.LevelNumber:00}  ·  {run.LevelTitle}", 14, Aqua, left, left, new Vector2(15, -10), new Vector2(224, 22), true);
-        ScoreLabel = Label("Skor dan Kolektibel", stats, "", 20, Paper, left, left, new Vector2(15, -39), new Vector2(220, 56), true);
-        timeLabel = Label("Timer", stats, string.Empty, 16, Mist, left, left, new Vector2(15, -106), new Vector2(220, 22), true);
+        Image(Rect("Aksen HUD", stats, left, left, Vector2.zero, new Vector2(3, 152)), Aqua);
+        Label("Judul", stats, $"LV {run.LevelNumber:00}  ·  {run.LevelTitle}", 14, Aqua, left, left, new Vector2(15, -10), new Vector2(248, 22), true);
+        ScoreLabel = Label("Skor dan Kolektibel", stats, "", 20, Paper, left, left, new Vector2(15, -40), new Vector2(246, 56), true);
+        timeLabel = Label("Timer", stats, string.Empty, 16, Mist, left, left, new Vector2(15, -108), new Vector2(244, 22), true);
         UpdateTime(0);
 
         Button("Restart", safe, right, right, new Vector2(-24, -22), new Vector2(106, 44), run.Restart);
@@ -92,6 +105,14 @@ public sealed class ParkourHud : IDisposable
         var reticle = Rect("Crosshair", safe, center, center, Vector2.zero, new Vector2(6, 6));
         Image(reticle, new Color(1f, 1f, 1f, 0.8f), circle);
 
+        // Minimal slide duration / cooldown bar below crosshair
+        var gaugeBg = Rect("Slide Gauge", safe, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 96), new Vector2(140, 6));
+        Image(gaugeBg, new Color(0.03f, 0.08f, 0.12f, 0.72f));
+        var gaugeFillRect = Rect("Fill", gaugeBg, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(140, 6));
+        slideGaugeFill = Image(gaugeFillRect, Aqua);
+        slideGaugeObj = gaugeBg.gameObject;
+        slideGaugeObj.SetActive(false);
+
         var bottom = new Vector2(0.5f, 0f);
         var notice = Rect("Status", safe, bottom, bottom, new Vector2(0, 45), new Vector2(550, 40));
         Image(notice, Ink);
@@ -103,8 +124,8 @@ public sealed class ParkourHud : IDisposable
         noticeLabel.alignment = TextAlignmentOptions.Center;
         SetNotice(string.Empty);
 
-        desktopHint = Label("Petunjuk Desktop", safe, "Klik kanan melihat   •   V kamera 1P/3P   •   H bantuan   •   R restart",
-            15, Paper, bottom, bottom, new Vector2(0, 17), new Vector2(640, 20));
+        desktopHint = Label("Petunjuk Desktop", safe, "WASD gerak  •  Shift lari  •  Spasi lompat  •  C/Ctrl slide  •  V 1P/3P  •  H level",
+            14, Paper, bottom, bottom, new Vector2(0, 17), new Vector2(760, 20));
         desktopHint.alignment = TextAlignmentOptions.Center;
         var outline = desktopHint.gameObject.AddComponent<Shadow>();
         outline.effectColor = Color.black;
@@ -126,11 +147,20 @@ public sealed class ParkourHud : IDisposable
         press.callback.AddListener(_ => player.QueueJump());
         jump.gameObject.AddComponent<EventTrigger>().triggers.Add(press);
 
+        var slideBtn = Rect("Slide", controls, Vector2.right, Vector2.right, new Vector2(-158, 30), new Vector2(88, 88));
+        Image(slideBtn, new Color(0.025f, 0.19f, 0.24f, 0.87f), circle).raycastTarget = true;
+        Image(Rect("Lingkaran Slide", slideBtn, center, center, Vector2.zero, new Vector2(70, 70)), new Color(0.18f, 0.26f, 0.34f, 0.96f), circle);
+        Label("Ikon Slide", slideBtn, "▼", 18, Aqua, center, center, new Vector2(0, 10), new Vector2(54, 22), true).alignment = TextAlignmentOptions.Center;
+        Label("Teks Slide", slideBtn, "SLIDE", 12, Paper, center, center, new Vector2(0, -11), new Vector2(64, 20), true).alignment = TextAlignmentOptions.Center;
+        var slidePress = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+        slidePress.callback.AddListener(_ => player.TriggerSlide());
+        slideBtn.gameObject.AddComponent<EventTrigger>().triggers.Add(slidePress);
+
         var helpPanel = Modal("Bantuan", $"Cara bermain  ·  LV {run.LevelNumber:00}", new Vector2(650, 412), out help);
         Label("Instruksi", helpPanel,
             $"Kumpulkan semua koin untuk membuka portal di rooftop tertinggi.\n\n" +
-            "HP   Joystick untuk bergerak, tombol Lompat, geser sisi kanan untuk melihat.\n" +
-            "PC   WASD bergerak, Shift lari, Spasi lompat, V ganti kamera 1P/3P.\n" +
+            "HP   Joystick untuk bergerak, tombol Lompat & Slide, geser kanan untuk melihat.\n" +
+            "PC   WASD gerak, Shift lari, Spasi lompat, C/Ctrl slide, V ganti 1P/3P.\n" +
             "Klik kanan untuk mengunci mouse, Esc untuk melepas.\n\n" +
             "Radar   Titik merah = kamu. Titik kuning = koin.",
             18, Paper, left, left, new Vector2(32, -74), new Vector2(586, 178)).alignment = TextAlignmentOptions.TopLeft;
@@ -146,10 +176,23 @@ public sealed class ParkourHud : IDisposable
         }
         Button("Lanjut", helpPanel, Vector2.right, Vector2.right, new Vector2(-28, 22), new Vector2(118, 42), run.ToggleHelp);
 
-        var victoryPanel = Modal("Hasil", "Level selesai", new Vector2(460, 320), out victory);
-        resultsLabel = Label("Statistik Akhir", victoryPanel, "", 22, Paper, left, left, new Vector2(32, -84), new Vector2(396, 138));
-        Button("Ulangi", victoryPanel, Vector2.zero, Vector2.zero, new Vector2(28, 24), new Vector2(118, 43), run.Restart);
-        nextLevelButtonLabel = Button("Level Berikutnya", victoryPanel, Vector2.right, Vector2.right, new Vector2(-28, 24), new Vector2(190, 43), run.NextLevel);
+        var victoryPanel = Modal("Hasil", "Level selesai", new Vector2(500, 412), out victory);
+        for (int i = 0; i < 3; i++)
+        {
+            float offsetX = (i - 1) * 92f;
+            var starRect = Rect($"Star {i + 1}", victoryPanel, new Vector2(0.5f, 1f), center, new Vector2(offsetX, -118f), new Vector2(72, 72));
+            starImages[i] = Image(starRect, SlateStar, starSprite);
+            starRects[i] = starRect;
+            starRect.localScale = Vector3.zero;
+        }
+
+        starCaptionLabel = Label("Rating Label", victoryPanel, "", 16, Gold, new Vector2(0.5f, 1f), center, new Vector2(0, -172f), new Vector2(420, 26), true);
+        starCaptionLabel.alignment = TextAlignmentOptions.Center;
+
+        resultsLabel = Label("Statistik Akhir", victoryPanel, "", 21, Paper, left, left, new Vector2(42, -196), new Vector2(416, 118));
+        resultsLabel.alignment = TextAlignmentOptions.Center;
+        Button("Ulangi", victoryPanel, Vector2.zero, Vector2.zero, new Vector2(32, 24), new Vector2(124, 44), run.Restart);
+        nextLevelButtonLabel = Button("Level Berikutnya", victoryPanel, Vector2.right, Vector2.right, new Vector2(-32, 24), new Vector2(204, 44), run.NextLevel);
 
         var flashRect = Rect("Flash Respawn", canvas.transform);
         Stretch(flashRect);
@@ -174,14 +217,53 @@ public sealed class ParkourHud : IDisposable
         UpdateInputMode();
     }
 
-    public void ShowVictory(string results, bool hasNextLevel)
+    public void ShowVictory(string results, int stars, bool hasNextLevel)
     {
         modalOpen = true;
+        earnedStars = Mathf.Clamp(stars, 0, 3);
+        victoryAnimTime = 0f;
+        victoryAnimActive = true;
         resultsLabel.text = results;
+        if (starCaptionLabel != null)
+        {
+            starCaptionLabel.text = earnedStars switch
+            {
+                3 => "3 / 3 BINTANG  ·  LUAR BIASA!",
+                2 => "2 / 3 BINTANG  ·  HEBAT!",
+                1 => "1 / 3 BINTANG  ·  BAGUS!",
+                _ => "0 / 3 BINTANG  ·  KUMPULKAN KOIN!"
+            };
+            starCaptionLabel.color = earnedStars > 0 ? Gold : Mist;
+        }
+        for (int i = 0; i < 3; i++)
+        {
+            if (starImages[i] != null) starImages[i].color = SlateStar;
+            if (starRects[i] != null) starRects[i].localScale = Vector3.zero;
+        }
         if (nextLevelButtonLabel != null)
             nextLevelButtonLabel.text = hasNextLevel ? "Level Berikutnya" : "Ulang dari LV 1";
         victory.SetActive(true);
         UpdateInputMode();
+    }
+
+    public void PulseScoreLabel()
+    {
+        scorePulse = 1f;
+    }
+
+    public void UpdateSlideGauge(float remainingNorm, float cooldownNorm)
+    {
+        if (slideGaugeObj == null || slideGaugeFill == null) return;
+        bool active = remainingNorm > 0.01f;
+        bool cooling = !active && cooldownNorm > 0.01f;
+        bool visible = !modalOpen && (active || cooling);
+        if (slideGaugeObj.activeSelf != visible)
+            slideGaugeObj.SetActive(visible);
+        if (!visible) return;
+
+        float ratio = active ? remainingNorm : (1f - cooldownNorm);
+        slideGaugeFill.rectTransform.sizeDelta = new Vector2(140f * Mathf.Clamp01(ratio), 6f);
+        slideGaugeFill.color = active ? Aqua : new Color(0.55f, 0.72f, 0.80f, 0.75f);
     }
 
     public void SetNotice(string text)
@@ -217,6 +299,40 @@ public sealed class ParkourHud : IDisposable
             if (flashAlpha <= 0.001f)
                 respawnFlash.gameObject.SetActive(false);
         }
+
+        if (scorePulse > 0f && ScoreLabel != null)
+        {
+            scorePulse = Mathf.MoveTowards(scorePulse, 0f, dt * 5.2f);
+            float scale = 1f + Mathf.Sin(scorePulse * Mathf.PI) * 0.14f;
+            ScoreLabel.rectTransform.localScale = new Vector3(scale, scale, 1f);
+        }
+
+        if (victoryAnimActive)
+        {
+            victoryAnimTime += dt;
+            for (int i = 0; i < 3; i++)
+            {
+                float delay = 0.18f + i * 0.28f;
+                float t = Mathf.Clamp01((victoryAnimTime - delay) / 0.36f);
+                if (t <= 0f) continue;
+
+                // Overshoot back-out easing for crisp rewarding star pop-in
+                const float c1 = 1.70158f;
+                const float c3 = c1 + 1f;
+                float inv = t - 1f;
+                float eased = 1f + c3 * inv * inv * inv + c1 * inv * inv;
+
+                if (starRects[i] != null)
+                {
+                    float s = Mathf.Max(0f, eased);
+                    starRects[i].localScale = new Vector3(s, s, 1f);
+                }
+                if (starImages[i] != null && i < earnedStars && t > 0.1f)
+                    starImages[i].color = Gold;
+            }
+            if (victoryAnimTime > 1.4f)
+                victoryAnimActive = false;
+        }
     }
 
     public void UpdateTime(int wholeSeconds)
@@ -234,6 +350,11 @@ public sealed class ParkourHud : IDisposable
         {
             if (circle.texture != null) Object.Destroy(circle.texture);
             Object.Destroy(circle);
+        }
+        if (starSprite != null)
+        {
+            if (starSprite.texture != null) Object.Destroy(starSprite.texture);
+            Object.Destroy(starSprite);
         }
     }
 
@@ -343,6 +464,53 @@ public sealed class ParkourHud : IDisposable
         {
             float distance = new Vector2(x + 0.5f - half, y + 0.5f - half).magnitude;
             pixels[y * size + x] = new Color32(255, 255, 255, (byte)(255f * Mathf.Clamp01(half - 1.5f - distance)));
+        }
+
+        texture.SetPixels32(pixels);
+        texture.Apply(false, true);
+        return Sprite.Create(texture, new Rect(0, 0, size, size), Vector2.one * 0.5f);
+    }
+
+    private static Sprite CreateStarSprite()
+    {
+        const int size = 256;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var pixels = new Color32[size * size];
+        float half = size * 0.5f;
+        float outerR = half * 0.90f;
+        float innerR = half * 0.39f;
+
+        Vector2[] verts = new Vector2[10];
+        for (int i = 0; i < 10; i++)
+        {
+            float angle = Mathf.PI * 0.5f + i * Mathf.PI / 5f;
+            float r = (i % 2 == 0) ? outerR : innerR;
+            verts[i] = new Vector2(Mathf.Cos(angle) * r, Mathf.Sin(angle) * r);
+        }
+
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            Vector2 p = new Vector2(x + 0.5f - half, y + 0.5f - half);
+            float minEdgeDist = float.MaxValue;
+            bool inside = false;
+            for (int i = 0, j = 9; i < 10; j = i++)
+            {
+                Vector2 a = verts[j];
+                Vector2 b = verts[i];
+                if (((a.y > p.y) != (b.y > p.y)) &&
+                    (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y + 1e-6f) + a.x))
+                    inside = !inside;
+
+                Vector2 ab = b - a;
+                float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude));
+                float d = (p - (a + ab * t)).magnitude;
+                if (d < minEdgeDist) minEdgeDist = d;
+            }
+
+            float signedDist = inside ? minEdgeDist : -minEdgeDist;
+            float alpha = Mathf.Clamp01(0.5f + signedDist * 0.55f);
+            pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
         }
 
         texture.SetPixels32(pixels);

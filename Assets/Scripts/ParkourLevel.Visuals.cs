@@ -34,14 +34,28 @@ public sealed partial class ParkourLevel
         RenderSettings.ambientGroundColor = theme.AmbientGround;
         RenderSettings.reflectionIntensity = 0.72f;
 
-        var sun = Node("Matahari", transform, Vector3.zero).gameObject.AddComponent<Light>();
-        sun.type = LightType.Directional;
-        sun.color = theme.SunColor;
-        sun.intensity = theme.SunIntensity;
-        sun.shadows = LightShadows.Soft;
-        sun.shadowStrength = 0.80f;
-        sun.transform.rotation = Quaternion.Euler(theme.SunEuler);
-        RenderSettings.sun = sun;
+        var sunLight = RenderSettings.sun;
+        if (sunLight == null)
+        {
+            var lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude);
+            foreach (var l in lights)
+            {
+                if (l.type == LightType.Directional)
+                {
+                    sunLight = l;
+                    break;
+                }
+            }
+        }
+        if (sunLight == null)
+            sunLight = Node("Matahari", transform, Vector3.zero).gameObject.AddComponent<Light>();
+        sunLight.type = LightType.Directional;
+        sunLight.color = theme.SunColor;
+        sunLight.intensity = theme.SunIntensity;
+        sunLight.shadows = LightShadows.Soft;
+        sunLight.shadowStrength = 0.80f;
+        sunLight.transform.rotation = Quaternion.Euler(theme.SunEuler);
+        RenderSettings.sun = sunLight;
 
         if (RenderSettings.skybox != null)
         {
