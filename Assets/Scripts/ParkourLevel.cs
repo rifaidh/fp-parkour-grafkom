@@ -27,9 +27,6 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
     private const float RoofHeight = 0.5f;
     private const float FallHeight = -20f;
-    // Dinding pembatas: menutup sisi kiri/kanan atap agar obstacle tidak bisa dihindari lewat pinggir.
-    private const float RoofEdge = 5.9f;        // tepi atap = 6.0
-    private const float SideWallHeight = 2.4f;  // lebih tinggi dari lompatan maksimum (≈1.54 m)
     private static readonly Color Warm = new(1f, 0.72f, 0.30f);
     private static readonly Color Teal = new(0.22f, 1f, 0.78f);
     private readonly List<Object> generatedAssets = new();
@@ -238,10 +235,14 @@ public sealed partial class ParkourLevel : MonoBehaviour
             activeCoins = l1Coins.ToArray();
             BuildCoins(activeCoins);
 
-            // Satu obstacle per atap & satu cara menyeberang per celah (Moving Platform).
+            // Mid-course Ninja Warrior obstacle mix
+            BuildHurdle(activeRooftops[1], -3.6f);
             BuildSweeper(activeRooftops[1], activeTheme.SweeperSpeed);
+            BuildHangBar(activeRooftops[1], activeRooftops[2]);
+            BuildSteppingPylons(activeRooftops[1], activeRooftops[2]);
             BuildPlatform(activeRooftops[1], activeRooftops[2], activeTheme.PlatformSpeed, activeTheme.PlatformWait);
             BuildPistonBumper(activeRooftops[2], -3.1f, 2.2f, 0f);
+            BuildSwingingPendulum(activeRooftops[2], -0.4f, 1.85f, 0.5f);
             BuildBouncePad(activeRooftops[2]);
             BuildCheckpoints(activeRooftops, 2);
             gate = BuildPortal(activeRooftops[3], out aura, out portalLight);
@@ -568,15 +569,14 @@ public sealed partial class ParkourLevel : MonoBehaviour
         int[] hurdleIndices;
         int[] sweeperIndices;
         int[] slideIndices;
-        int[] pistonIndices;
-        int[] pendulumIndices;
         int[] bounceIndices;
         int[] platformPairs; // pairs: fromIdx, toIdx
         int[] checkpointIndices;
 
         // Every level starts with an open runway (no slide gantry shoved in front of spawn!)
         // Gaps tuned for walk/sprint + jump combos (flat sprint jump ≈ 6.15m).
-        // Aturan: SATU obstacle per atap & SATU cara menyeberang per celah (Moving Platform).
+        // HangBars bridge high crossings smoothly for Ninja Warrior monkey-bar traversal!
+        int[] hangPairs = System.Array.Empty<int>();
         switch (level)
         {
             case 2: // Easy-Medium
@@ -588,14 +588,13 @@ public sealed partial class ParkourLevel : MonoBehaviour
                     new Vector3(0f, 4.6f, 51.2f),
                     new Vector3(0f, 4.9f, 66.5f)
                 };
-                labels = new[] { "RUN", "HURDLE", "PALANG", "LUNCUR", "PORTAL" };
-                hurdleIndices = new[] { 1 };
-                sweeperIndices = new[] { 2 };
+                labels = new[] { "RUN", "PALANG", "COMBO", "LUNCUR", "PORTAL" };
+                hurdleIndices = new[] { 2 };
+                sweeperIndices = new[] { 1 };
                 slideIndices = new[] { 3 };
-                pistonIndices = System.Array.Empty<int>();
-                pendulumIndices = System.Array.Empty<int>();
                 bounceIndices = new[] { 2 };
                 platformPairs = new[] { 1, 2 };
+                hangPairs = new[] { 1, 2 };
                 checkpointIndices = new[] { 2, 3 };
                 break;
 
@@ -608,14 +607,13 @@ public sealed partial class ParkourLevel : MonoBehaviour
                     new Vector3(0f, 5.0f, 52.0f),
                     new Vector3(0f, 9.2f, 67.0f)
                 };
-                labels = new[] { "RUN", "PALANG", "AYUNAN", "PISTON", "PORTAL" };
-                hurdleIndices = System.Array.Empty<int>();
-                sweeperIndices = new[] { 1 };
-                slideIndices = System.Array.Empty<int>();
-                pistonIndices = new[] { 3 };
-                pendulumIndices = new[] { 2 };
+                labels = new[] { "RUN", "BOUNCE", "PALANG", "COMBO", "PORTAL" };
+                hurdleIndices = new[] { 1, 3 };
+                sweeperIndices = new[] { 2 };
+                slideIndices = new[] { 3 };
                 bounceIndices = new[] { 1, 3 };
                 platformPairs = new[] { 0, 1, 2, 3 };
+                hangPairs = new[] { 2, 3 };
                 checkpointIndices = new[] { 1, 3 };
                 break;
 
@@ -630,13 +628,12 @@ public sealed partial class ParkourLevel : MonoBehaviour
                     new Vector3(0f, 9.5f, 84.2f)
                 };
                 labels = new[] { "RUN", "PALANG", "COMBO", "ORBIT", "PUNCAK", "PORTAL" };
-                hurdleIndices = System.Array.Empty<int>();
-                sweeperIndices = new[] { 1 };
-                slideIndices = new[] { 4 };
-                pistonIndices = new[] { 3 };
-                pendulumIndices = new[] { 2 };
+                hurdleIndices = new[] { 2, 4 };
+                sweeperIndices = new[] { 1, 3 };
+                slideIndices = new[] { 2, 4 };
                 bounceIndices = new[] { 2, 4 };
                 platformPairs = new[] { 1, 2, 3, 4 };
+                hangPairs = new[] { 1, 2 };
                 checkpointIndices = new[] { 2, 4 };
                 break;
 
@@ -651,13 +648,12 @@ public sealed partial class ParkourLevel : MonoBehaviour
                     new Vector3(8.5f, 10.0f, 85.0f)
                 };
                 labels = new[] { "RUN", "GAUNTLET", "PALANG", "SPRINT", "FINALE", "PORTAL" };
-                hurdleIndices = System.Array.Empty<int>();
-                sweeperIndices = new[] { 4 };
-                slideIndices = new[] { 1 };
-                pistonIndices = new[] { 3 };
-                pendulumIndices = new[] { 2 };
+                hurdleIndices = new[] { 1, 3, 4 };
+                sweeperIndices = new[] { 2, 4 };
+                slideIndices = new[] { 1, 3 };
                 bounceIndices = new[] { 1, 4 };
                 platformPairs = new[] { 0, 1, 2, 3 };
+                hangPairs = new[] { 0, 1, 2, 3 };
                 checkpointIndices = new[] { 1, 3 };
                 break;
         }
@@ -706,47 +702,46 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
         foreach (int idx in hurdleIndices)
             if (idx < activeRooftops.Length)
-                BuildHurdle(activeRooftops[idx], -2.6f);
+            {
+                bool hasSlide = System.Array.IndexOf(slideIndices, idx) >= 0;
+                BuildHurdle(activeRooftops[idx], hasSlide ? -2.2f : -2.6f);
+            }
 
-        float slideZ = level == 2 ? 0.8f : 1.55f;
         foreach (int idx in slideIndices)
             if (idx < activeRooftops.Length)
-                BuildSlideBarrier(activeRooftops[idx], slideZ, level == 2 ? 4.4f : 0.42f); // level 2: terowongan slide
+            {
+                bool hasHurdle = System.Array.IndexOf(hurdleIndices, idx) >= 0;
+                BuildSlideBarrier(activeRooftops[idx], hasHurdle ? 1.55f : 0.8f);
+            }
 
         foreach (int idx in sweeperIndices)
             if (idx < activeRooftops.Length)
-                BuildSweeper(activeRooftops[idx], (level == 3 ? -1f : 1f) * (theme.SweeperSpeed + idx * 4f));
+                BuildSweeper(activeRooftops[idx], theme.SweeperSpeed + idx * 4f);
 
         for (int p = 0; p + 1 < platformPairs.Length; p += 2)
             BuildPlatform(activeRooftops[platformPairs[p]], activeRooftops[platformPairs[p + 1]], theme.PlatformSpeed, theme.PlatformWait);
+
+        for (int h = 0; h + 1 < hangPairs.Length; h += 2)
+            BuildHangBar(activeRooftops[hangPairs[h]], activeRooftops[hangPairs[h + 1]]);
 
         foreach (int idx in bounceIndices)
             if (idx < activeRooftops.Length)
                 BuildBouncePad(activeRooftops[idx]);
 
-        // Atap start: balok keseimbangan + kicker (tanpa penghalang).
+        // Varied Ninja Warrior obstacles on open spaces (NO water tower!)
         BuildBalanceBeam(activeRooftops[0], 0.9f, 4.4f);
-        BuildJumpKicker(activeRooftops[0], (level % 2 == 0) ? -3.6f : 3.6f, 1.4f);
-
-        // Batu loncatan hanya untuk celah yang tidak punya Moving Platform.
-        bool gapHasPlatform = false;
-        for (int p = 0; p + 1 < platformPairs.Length; p += 2)
-            if (platformPairs[p] == 0 && platformPairs[p + 1] == 1)
-                gapHasPlatform = true;
-        if (!gapHasPlatform)
+        if (activeRooftops.Length >= 3)
+        {
+            BuildJumpKicker(activeRooftops[0], (level % 2 == 0) ? -3.6f : 3.6f, 1.4f);
+            BuildPistonBumper(activeRooftops[2], -3.2f, 2.0f + level * 0.25f, 0.3f);
+            BuildSwingingPendulum(activeRooftops[2], -0.4f, 1.85f + level * 0.2f, level * 0.7f);
             BuildSteppingPylons(activeRooftops[0], activeRooftops[1]);
-
-        foreach (int idx in pendulumIndices)
-            if (idx < activeRooftops.Length)
-                BuildSwingingPendulum(activeRooftops[idx], -0.4f, 1.85f + level * 0.2f, level * 0.7f);
-
-        foreach (int idx in pistonIndices)
-            if (idx < activeRooftops.Length)
-                BuildPistonBumper(activeRooftops[idx], -3.0f, 2.4f + level * 0.2f, 1.6f);
-
-        // Balok keseimbangan di atap sebelum portal (atap ini tidak punya obstacle).
-        if (activeRooftops.Length == 5)
+        }
+        if (activeRooftops.Length >= 5)
+        {
+            BuildPistonBumper(activeRooftops[3], -3.0f, 2.4f + level * 0.2f, 1.6f);
             BuildBalanceBeam(activeRooftops[4], -1.6f, 4.0f);
+        }
 
         // Rebuild coin count list after bonus tower coins are spawned
         activeCoins = coinList.ToArray();
@@ -811,92 +806,7 @@ public sealed partial class ParkourLevel : MonoBehaviour
         Sign(details, new Vector3(-4.66f, 1.95f, index == 1 ? -4.7f : 0.8f), $"{index + 1:00}   {zone}");
         var radarTile = Box("Siluet Radar", details, new Vector3(0, 21f - roof.position.y, 0), new Vector3(12.4f, 0.08f, 12.4f), mapRoof);
         radarTile.layer = radarLayer;
-        DecorateRoofDeck(details, index);
-        // Saat bake di Editor, mesh hasil static batching tidak ikut tersimpan (objek jadi tak terlihat), jadi hanya dilakukan saat Play.
-        if (Application.isPlaying)
-            StaticBatchingUtility.Combine(details.gameObject);
-    }
-
-    // Dekorasi dek atap agar terlihat seperti atap gedung sungguhan; semua pada slot yang bebas dari obstacle.
-    private void DecorateRoofDeck(Transform details, int index)
-    {
-        const float Y = RoofHeight;
-        float flip = (index % 2 == 1) ? -1f : 1f;
-        var decor = Node("Dekorasi Atap", details, Vector3.zero);
-
-        // Sambungan membran & tambalan (datar, tidak menghalangi lari)
-        foreach (float z in new[] { -4.2f, -1.4f, 1.4f, 4.2f })
-            Box("Sambungan Membran", decor, new Vector3(0f, Y + 0.006f, z), new Vector3(11.6f, 0.012f, 0.05f), steel);
-        foreach (float x in new[] { -2f, 2f })
-            Box("Sambungan Membran", decor, new Vector3(x, Y + 0.006f, 0f), new Vector3(0.05f, 0.012f, 11.6f), steel);
-        Box("Tambalan Atap", decor, new Vector3(-3.0f * flip, Y + 0.009f, -3.6f), new Vector3(2.2f, 0.012f, 1.6f), trim);
-        Box("Tambalan Atap", decor, new Vector3(3.2f * flip, Y + 0.009f, 0.6f), new Vector3(1.8f, 0.012f, 2.4f), trim);
-        Box("Tambalan Atap", decor, new Vector3(-2.6f * flip, Y + 0.009f, 3.4f), new Vector3(2.6f, 0.012f, 1.4f), trim);
-        Cylinder("Noda Oli", decor, new Vector3(2.2f * flip, Y + 0.004f, -3.1f), new Vector3(1.3f, 0.003f, 0.9f), steel);
-        Cylinder("Noda Oli", decor, new Vector3(-1.9f * flip, Y + 0.004f, 2.7f), new Vector3(0.9f, 0.003f, 0.7f), steel);
-
-        // Garis aman putus-putus di pinggir
-        for (int side = -1; side <= 1; side += 2)
-            foreach (float z in new[] { -4.5f, -1.5f, 1.5f, 4.5f })
-                Box("Garis Tepi", decor, new Vector3(side * 5.3f, Y + 0.012f, z), new Vector3(0.1f, 0.012f, 1.2f), amber);
-
-        // Pintu akses atap
-        Box("Bingkai Pintu Atap", decor, new Vector3(-2.9f * flip, Y + 0.02f, 2.9f), new Vector3(1.25f, 0.04f, 1.25f), steel);
-        Box("Pintu Atap", decor, new Vector3(-2.9f * flip, Y + 0.05f, 2.9f), new Vector3(1.05f, 0.04f, 1.05f), trim);
-
-        // Pipa di sepanjang pagar (tanpa collider)
-        for (int side = -1; side <= 1; side += 2)
-        {
-            for (int run = 0; run < 2; run++)
-            {
-                float z0 = run == 0 ? -5.4f : 2.4f;
-                float z1 = run == 0 ? -3.7f : 5.4f;
-                var pipe = Cylinder("Pipa Atap", decor, new Vector3(side * 5.42f, Y + 0.14f, (z0 + z1) * 0.5f),
-                    new Vector3(0.16f, (z1 - z0) * 0.5f, 0.16f), steel);
-                pipe.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                Box("Klem Pipa", decor, new Vector3(side * 5.42f, Y + 0.1f, z0 + 0.25f), new Vector3(0.22f, 0.2f, 0.1f), steel);
-                Box("Klem Pipa", decor, new Vector3(side * 5.42f, Y + 0.1f, z1 - 0.25f), new Vector3(0.22f, 0.2f, 0.1f), steel);
-            }
-        }
-
-        // Properti 3D (collider). Posisi unit ventilasi sama dengan DecorateRoof agar tidak bertabrakan.
-        float ventAX = index == 1 ? -4.65f : 4.2f, ventAZ = index == 0 ? -2.4f : 3.3f;
-        float ventBX = index == 1 ? 4.65f : -4.4f, ventBZ = -1.8f;
-        bool Blocked(float x, float z, float w, float d) =>
-            (Mathf.Abs(x - ventAX) < (w + 1.4f) * 0.5f && Mathf.Abs(z - ventAZ) < (d + 2.0f) * 0.5f) ||
-            (Mathf.Abs(x - ventBX) < (w + 1.4f) * 0.5f && Mathf.Abs(z - ventBZ) < (d + 2.0f) * 0.5f);
-
-        if (index == 0)
-        {
-            // Rumah tangga (bulkhead) di sudut belakang-kiri atap start
-            Box("Rumah Tangga", decor, new Vector3(-4.4f, Y + 1.3f, -4.6f), new Vector3(2.4f, 2.6f, 2.0f), trim, true);
-            Box("Atap Rumah Tangga", decor, new Vector3(-4.4f, Y + 2.66f, -4.6f), new Vector3(2.6f, 0.12f, 2.2f), steel);
-            Box("Pintu Rumah Tangga", decor, new Vector3(-4.4f, Y + 0.95f, -3.58f), new Vector3(0.9f, 1.9f, 0.05f), steel, true);
-            Box("Strip Rumah Tangga", decor, new Vector3(-4.4f, Y + 2.3f, -3.58f), new Vector3(2.2f, 0.1f, 0.03f), amber);
-        }
-        else if (!Blocked(-4.6f, -5.0f, 0.9f, 0.55f))
-        {
-            Box("Panel Listrik", decor, new Vector3(-4.6f, Y + 0.65f, -5.0f), new Vector3(0.9f, 1.3f, 0.55f), trim, true);
-            Box("Pintu Panel", decor, new Vector3(-4.6f, Y + 0.62f, -4.71f), new Vector3(0.72f, 1.1f, 0.03f), steel);
-            Box("Strip Panel", decor, new Vector3(-4.6f, Y + 1.18f, -4.70f), new Vector3(0.72f, 0.08f, 0.03f), amber);
-        }
-
-        if (!Blocked(3.8f, -5.1f, 1.3f, 0.9f))
-        {
-            Box("Kondensor AC", decor, new Vector3(3.8f, Y + 0.45f, -5.1f), new Vector3(1.3f, 0.9f, 0.9f), trim, true);
-            Cylinder("Kipas Kondensor", decor, new Vector3(3.8f, Y + 0.91f, -5.1f), new Vector3(0.8f, 0.02f, 0.8f), steel);
-        }
-
-        if (index != 0)
-        {
-            float skyX = !Blocked(-4.5f, 3.4f, 1.5f, 1.8f) ? -4.5f : (!Blocked(4.5f, 3.4f, 1.5f, 1.8f) ? 4.5f : 0f);
-            if (skyX != 0f)
-            {
-                Box("Dudukan Skylight", decor, new Vector3(skyX, Y + 0.18f, 3.4f), new Vector3(1.5f, 0.36f, 1.8f), trim, true);
-                Box("Kaca Skylight", decor, new Vector3(skyX, Y + 0.38f, 3.4f), new Vector3(1.3f, 0.04f, 1.6f), steel);
-                Box("Strip Skylight", decor, new Vector3(skyX, Y + 0.405f, 3.4f), new Vector3(1.3f, 0.012f, 0.06f), mint);
-            }
-        }
+        StaticBatchingUtility.Combine(details.gameObject);
     }
 
     private void AddVent(Transform parent, Transform dynamicParent, Vector3 place)
@@ -969,9 +879,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         var rail = Node("Rel Piston Geser", roof, new Vector3(0f, RoofHeight, zLocal));
         Box("Rangka Rel", rail, new Vector3(0f, 0.07f, 0f), new Vector3(7.4f, 0.14f, 0.76f), steel, true);
         Box("Strip Rel", rail, new Vector3(0f, 0.15f, 0f), new Vector3(7.1f, 0.025f, 0.12f), amber);
-        // Dinding sisi (3.5 → tepi atap): blok piston menyapu seluruh koridor, tidak bisa dilewati dari pinggir.
         for (int side = -1; side <= 1; side += 2)
-            Box("Stopper Rel", rail, new Vector3(side * 4.7f, SideWallHeight * 0.5f, 0f), new Vector3(2.4f, SideWallHeight, 0.88f), trim, true);
+            Box("Stopper Rel", rail, new Vector3(side * 3.65f, 0.36f, 0f), new Vector3(0.28f, 0.72f, 0.88f), trim, true);
 
         var block = Node("Blok Piston", rail, new Vector3(0f, 0.92f, 0f));
         Box("Badan Piston", block, Vector3.zero, new Vector3(1.65f, 1.48f, 0.82f), steel);
@@ -1086,14 +995,13 @@ public sealed partial class ParkourLevel : MonoBehaviour
     {
         // Ninja Warrior swinging bumper: widened pillars & raised clearance so it NEVER clips the rooftop!
         var frame = Node("Gantry Pendulum", roof, new Vector3(0f, RoofHeight, zLocal));
-        // Rangka selebar atap: dinding sisi (3.3 → tepi atap) menyisakan bukaan di tengah tempat bumper berayun.
         for (int side = -1; side <= 1; side += 2)
         {
-            Box("Tiang Pendulum", frame, new Vector3(side * 4.6f, 2.8f, 0f), new Vector3(2.6f, 5.6f, 0.34f), steel, true);
-            Box("Plat Pendulum", frame, new Vector3(side * 4.6f, 0.08f, 0f), new Vector3(2.8f, 0.16f, 0.72f), trim, true);
+            Box("Tiang Pendulum", frame, new Vector3(side * 4.75f, 2.8f, 0f), new Vector3(0.26f, 5.6f, 0.34f), steel, true);
+            Box("Plat Pendulum", frame, new Vector3(side * 4.75f, 0.08f, 0f), new Vector3(0.68f, 0.16f, 0.72f), trim, true);
         }
-        Box("Palang Atas Pendulum", frame, new Vector3(0f, 5.5f, 0f), new Vector3(11.8f, 0.30f, 0.38f), steel, true);
-        Box("Strip Atas Pendulum", frame, new Vector3(0f, 5.68f, 0f), new Vector3(11.6f, 0.04f, 0.16f), mint);
+        Box("Palang Atas Pendulum", frame, new Vector3(0f, 5.5f, 0f), new Vector3(9.8f, 0.30f, 0.38f), steel, true);
+        Box("Strip Atas Pendulum", frame, new Vector3(0f, 5.68f, 0f), new Vector3(9.6f, 0.04f, 0.16f), mint);
 
         var pivot = Node("Pivot Pendulum", frame, new Vector3(0f, 5.35f, 0f));
         Box("Kabel Pendulum", pivot, new Vector3(0f, -1.85f, 0f), new Vector3(0.10f, 3.7f, 0.10f), trim);
@@ -1116,36 +1024,31 @@ public sealed partial class ParkourLevel : MonoBehaviour
     {
         // Waist-high vault barrier (0.82m tall): players can jump over OR trigger smooth Vector-style speed vault!
         var hurdle = Node("Hurdle Vault", roof, new Vector3(0f, RoofHeight, zLocal));
-        // Selebar atap: pemain wajib melompat / vault melewatinya, tidak bisa mengitari dari pinggir.
-        Box("Balok Hurdle", hurdle, new Vector3(0f, 0.41f, 0f), new Vector3(11.8f, 0.82f, 0.40f), steel, true);
-        Box("Strip Atas Hurdle", hurdle, new Vector3(0f, 0.84f, 0f), new Vector3(11.88f, 0.09f, 0.46f), amber);
-        Box("Aksen Depan Hurdle", hurdle, new Vector3(0f, 0.42f, -0.22f), new Vector3(11.4f, 0.14f, 0.04f), mint);
+        Box("Balok Hurdle", hurdle, new Vector3(0f, 0.41f, 0f), new Vector3(5.2f, 0.82f, 0.40f), steel, true);
+        Box("Strip Atas Hurdle", hurdle, new Vector3(0f, 0.84f, 0f), new Vector3(5.28f, 0.09f, 0.46f), amber);
+        Box("Aksen Depan Hurdle", hurdle, new Vector3(0f, 0.42f, -0.22f), new Vector3(4.8f, 0.14f, 0.04f), mint);
         for (int side = -1; side <= 1; side += 2)
-            Box("Kaki Hurdle", hurdle, new Vector3(side * 5.5f, 0.12f, 0f), new Vector3(0.45f, 0.24f, 0.65f), trim, true);
-        MakeTrigger("Sensor Vault", hurdle, new Vector3(0f, 0.52f, -0.45f), new Vector3(11.6f, 1.05f, 0.85f),
+            Box("Kaki Hurdle", hurdle, new Vector3(side * 2.4f, 0.12f, 0f), new Vector3(0.45f, 0.24f, 0.65f), trim, true);
+        MakeTrigger("Sensor Vault", hurdle, new Vector3(0f, 0.52f, -0.45f), new Vector3(5.0f, 1.05f, 0.85f),
             ParkourTrigger.Action.Vault);
         Sign(hurdle, new Vector3(0f, 0.48f, -0.28f), "VAULT / JUMP", false);
     }
 
-    private void BuildSlideBarrier(Transform roof, float zLocal, float depth = 0.42f)
+    private void BuildSlideBarrier(Transform roof, float zLocal)
     {
-        bool tunnel = depth > 1f;                                   // terowongan: harus meluncur sepanjang depth
-        float front = tunnel ? depth * 0.5f + 0.02f : 0.22f;        // bidang depan untuk strip penanda
-        float aksenZ = tunnel ? front : 0.18f;
         // Overhead steel gantry with 1.12m clearance: blocks standing (1.74m), lets slide (0.88m) pass cleanly.
         var barrier = Node("Palang Slide", roof, new Vector3(0f, RoofHeight, zLocal));
-        // Selebar atap: satu-satunya jalan adalah meluncur (slide) di bawah balok.
         for (int side = -1; side <= 1; side += 2)
         {
-            Box("Tiang Slide", barrier, new Vector3(side * 5.62f, 1.35f, 0f), new Vector3(0.28f, 2.7f, tunnel ? depth : 0.34f), steel, true);
-            Box("Kaki Slide", barrier, new Vector3(side * 5.6f, 0.10f, 0f), new Vector3(0.46f, 0.20f, tunnel ? depth + 0.2f : 0.56f), trim, true);
-            Box("Aksen Tiang", barrier, new Vector3(side * 5.46f, 0.65f, -aksenZ), new Vector3(0.08f, 0.9f, 0.04f), mint);
+            Box("Tiang Slide", barrier, new Vector3(side * 3.15f, 1.35f, 0f), new Vector3(0.28f, 2.7f, 0.34f), steel, true);
+            Box("Kaki Slide", barrier, new Vector3(side * 3.15f, 0.10f, 0f), new Vector3(0.46f, 0.20f, 0.56f), trim, true);
+            Box("Aksen Tiang", barrier, new Vector3(side * 3.00f, 0.65f, -0.18f), new Vector3(0.08f, 0.9f, 0.04f), mint);
         }
 
         // Main blocking overhead beam: bottom at local y = 1.12m, top at y = 2.62m (no repetitive sign spam!)
-        Box("Balok Atas Slide", barrier, new Vector3(0f, 1.87f, 0f), new Vector3(11.8f, 1.50f, depth), steel, true);
-        Box("Strip Bawah Slide", barrier, new Vector3(0f, 1.15f, -front), new Vector3(11.4f, 0.14f, 0.04f), amber);
-        Box("Strip Atas Slide", barrier, new Vector3(0f, 2.55f, -front), new Vector3(11.4f, 0.09f, 0.04f), amber);
+        Box("Balok Atas Slide", barrier, new Vector3(0f, 1.87f, 0f), new Vector3(6.1f, 1.50f, 0.42f), steel, true);
+        Box("Strip Bawah Slide", barrier, new Vector3(0f, 1.15f, -0.22f), new Vector3(5.9f, 0.14f, 0.04f), amber);
+        Box("Strip Atas Slide", barrier, new Vector3(0f, 2.55f, -0.22f), new Vector3(5.9f, 0.09f, 0.04f), amber);
     }
 
     private void BuildSweeper(Transform roof, float speedDegrees)
@@ -1164,18 +1067,6 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
         for (int band = -4; band <= 4; band++)
             Box("Pita Peringatan", axle, new Vector3(band, 0.005f, 0), new Vector3(0.43f, 0.335f, 0.36f), amber);
-
-        // Lengan menyapu radius 4.45 m; dinding mulai 4.55 m sampai tepi atap sehingga pinggir tidak bisa dipakai lewat.
-        BuildSideWalls(roof, 4.55f, -0.55f, 0.5f);
-    }
-
-    private void BuildSideWalls(Transform parent, float innerHalfWidth, float zLocal, float depth)
-    {
-        float width = RoofEdge - innerHalfWidth;
-        float centerX = (RoofEdge + innerHalfWidth) * 0.5f;
-        for (int side = -1; side <= 1; side += 2)
-            Box("Dinding Pembatas", parent, new Vector3(side * centerX, RoofHeight + SideWallHeight * 0.5f, zLocal),
-                new Vector3(width, SideWallHeight, depth), trim, true);
     }
 
     private void BuildPlatform(Transform from, Transform to, float speed, float waitTime)

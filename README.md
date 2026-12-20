@@ -54,8 +54,8 @@ Game parkour **first-person & third-person** berbasis Unity URP dengan lintasan 
 | Rooftop (Rute Dasar) | Tantangan |
 | --- | --- |
 | 01 Mulai | Lintasan lari terbuka, balok keseimbangan, dan *jump kicker* sebelum melompat ke rooftop 02. |
-| 02 Palang | Lewati palang berputar (sisi atap tertutup dinding), lalu naiki platform bergerak ke rooftop berikutnya. |
-| 03 Bounce | Hindari piston geser selebar atap, lalu injak bounce pad sambil bergerak maju. |
+| 02 Palang | Lewati *hurdle* (*vault*), palang berputar, lalu pilih platform bergerak, batu loncatan, atau *monkey bar* di ujung atap. |
+| 03 Bounce | Hindari piston geser & ayunan pendulum, lalu injak bounce pad sambil bergerak maju. |
 | 04 Portal | Ambil koin terakhir dan lewati portal finish setelah gerbang terangkat. |
 
 **Progresi 5 Level:**
@@ -65,10 +65,6 @@ Game parkour **first-person & third-person** berbasis Unity URP dengan lintasan 
 - **LV 04 · LANGIT KELABU** — Jalur zig-zag cepat, *twin sweepers*, dan tantangan kombinasi.
 - **LV 05 · CAKRAWALA AKHIR** — Ujian puncak menggabungkan seluruh mekanik parkour.
 
-**Aturan obstacle:** setiap rooftop hanya memiliki **satu** obstacle utama, setiap celah antar-rooftop hanya punya **satu** cara menyeberang (*moving platform*; *batu loncatan* hanya dipakai di celah pendek tanpa platform), dan obstacle menutup seluruh lebar rooftop (lewat dinding/rangka di sisi kiri-kanan) sehingga tidak bisa dihindari lewat pinggir. Obstacle per rooftop diatur di `ParkourLevel.cs` (`BuildProceduralLevel`) dan pada data level hasil *bake* di scene / `Resources/ParkourLayouts`.
-
-**Variasi level:** Level 2 menekankan teknik gerak (hurdle → palang berputar → terowongan slide 4,4 m), sedangkan Level 3 menekankan timing (palang berputar berlawanan arah → pendulum → piston). Atap juga dihiasi (sambungan membran, tambalan, pipa, panel listrik, kondensor AC, skylight, dan rumah tangga di atap start).
-
 Checkpoint berada di rooftop tengah/akhir (tidak pernah di atap dengan palang berputar). **Jatuh dari gedung ke awan** mengembalikan pemain ke checkpoint terakhir tanpa menghapus koin dan waktu. Terkena obstacle (*sweeper*, *pendulum*, *piston*) hanya memberikan dorongan *knockback* & *stagger* (tidak mereset level). Tombol `Restart` mengulang level dari awal. Di radar bulat, titik merah + panah menunjukkan posisi & arah pemain, dan titik kuning menunjukkan koin yang masih tersedia.
 
 ### Fitur & Mekanik Terbaru
@@ -77,7 +73,7 @@ Checkpoint berada di rooftop tengah/akhir (tidak pernah di atap dengan palang be
 - **Gerakan Manusia Natural**: Mode `3P` memisahkan arah kamera dan arah hadap tubuh sehingga karakter menoleh mengikuti arah lari (`A`/`D`/`S`/`W`), dilengkapi *turn banking* dan animasi prosedural penuh (*idle, run, jump rise/fall, landing, slide, speed-vault, overhead bar hang*).
 - **Karakter Explorer Heroine**: Desain bergaya *Lara Croft* dengan *tank top* teal, *hot pants* denim, sabuk & strap kulit, tas punggung petualang, *hiking boots*, serta **kunciran rambut 2 segmen dinamis**.
 - **Sliding Terkontrol**: Durasi singkat (`0.36s`), momentum halus, *cooldown* (`0.28s`), dan kembali otomatis ke *running* (tidak dapat dieksploitasi dengan menahan tombol).
-- **Variasi Obstacle**: *Hurdle Vault*, *Slide Gantry*, *Rotating Sweeper*, *Swinging Pendulum*, *Piston Bumper*, *Balance Beam*, *Stepping Pylons*, *Jump Kicker*, *Moving Platform*, dan *Bounce Pad* (*Monkey Bar Hang* tidak lagi dipakai di level).
+- **Variasi Obstacle**: *Hurdle Vault*, *Slide Gantry*, *Rotating Sweeper*, *Swinging Pendulum*, *Piston Bumper*, *Balance Beam*, *Stepping Pylons*, *Jump Kicker*, *Monkey Bar Hang*, *Moving Platform*, dan *Bounce Pad*.
 - **Environment & Shader HLSL**: `PortalEnergy.shader` (vortex portal prosedural), `SkyscraperWindow.shader` (jendela gedung prosedural GPU-instanced), `ParkourParticles.shader` (dengan fog URP), dua lapis skyline *parallax*, burung mengepak, drone, kipas AC berputar, dan *aviation beacon*.
 
 ### Sistem Koin & Rating Bintang
@@ -140,8 +136,8 @@ A **first-person & third-person** Unity URP rooftop parkour game. Originally bui
 | Rooftop (Base Route) | Challenge |
 | --- | --- |
 | 01 Start | Open sprint runway, balance beam, and side jump kicker leading to Rooftop 02. |
-| 02 Sweeper | Clear the spinning sweeper (roof sides are walled off), then ride the moving platform to the next rooftop. |
-| 03 Bounce | Dodge the roof-wide sliding piston, then hit the bounce pad moving forward. |
+| 02 Sweeper | Clear the vault hurdle and spinning sweeper, then choose the moving platform, stepping pylons, or overhead monkey bar. |
+| 03 Bounce | Dodge the sliding piston and swinging pendulum, then hit the bounce pad moving forward. |
 | 04 Portal | Grab the final coins and cross the finish portal as the gate lifts. |
 
 **5-Level Progression:**
@@ -151,10 +147,6 @@ A **first-person & third-person** Unity URP rooftop parkour game. Originally bui
 - **LV 04 · LANGIT KELABU** — Fast zig-zag route, twin sweepers, and advanced obstacle combos.
 - **LV 05 · CAKRAWALA AKHIR** — Final gauntlet combining every parkour mechanic.
 
-**Obstacle rules:** each rooftop has exactly **one** main obstacle, each gap between rooftops has exactly **one** way across (the *moving platform*; *stepping pylons* only appear on short gaps without a platform), and every obstacle spans the full rooftop width (via side walls / frames) so it cannot be dodged along the edges. Per-roof obstacles are configured in `ParkourLevel.cs` (`BuildProceduralLevel`) and in the baked level data in the scene / `Resources/ParkourLayouts`.
-
-**Level variety:** Level 2 focuses on movement technique (hurdle → spinning sweeper → 4.4 m slide tunnel) while Level 3 focuses on timing (counter-rotating sweeper → pendulum → piston). Rooftops are also dressed up (membrane seams, patches, pipes, electrical panel, AC condenser, skylight, and a stairwell bulkhead on the start roof).
-
 Checkpoints are placed on safe rooftops (never on rooftops with spinning sweepers). **Falling off a building into the clouds** returns the player to the last checkpoint without losing collected coins or elapsed time. Hitting obstacles (*sweeper*, *pendulum*, *piston*) applies **physical knockback & stagger** instead of resetting the level. On the circular radar, the red dot + arrow indicates the player's position and heading, while yellow dots show remaining coins.
 
 ### Latest Features & Mechanics
@@ -163,7 +155,7 @@ Checkpoints are placed on safe rooftops (never on rooftops with spinning sweeper
 - **Natural Human Movement**: In `3P` mode, camera yaw and character facing yaw are decoupled so the runner naturally turns toward travel direction (`A`/`D`/`S`/`W`), with dynamic turn banking and full procedural animation (*idle, run, jump rise/fall, landing, slide, speed-vault, overhead bar hang*).
 - **Explorer Heroine Avatar**: *Lara Croft*–inspired design with a teal athletic tank top, denim hot pants, leather belt & thigh straps, explorer backpack, hiking boots, and a **2-segment physics-animated ponytail**.
 - **Controlled Sliding**: Short, crisp slide duration (`0.36s`), smooth eased momentum, `0.28s` cooldown, and automatic stand-up recovery (holding the key cannot extend slide indefinitely).
-- **Rich Obstacle Variety**: *Hurdle Vault*, *Slide Gantry*, *Rotating Sweeper*, *Swinging Pendulum*, *Piston Bumper*, *Balance Beam*, *Stepping Pylons*, *Jump Kicker*, *Moving Platform*, and *Bounce Pad* (*Monkey Bar Hang* is no longer used in levels).
+- **Rich Obstacle Variety**: *Hurdle Vault*, *Slide Gantry*, *Rotating Sweeper*, *Swinging Pendulum*, *Piston Bumper*, *Balance Beam*, *Stepping Pylons*, *Jump Kicker*, *Monkey Bar Hang*, *Moving Platform*, and *Bounce Pad*.
 - **Living Environment & Custom HLSL Shaders**: `PortalEnergy.shader` (procedural vortex portal), `SkyscraperWindow.shader` (GPU-instanced procedural skyscraper facades), `ParkourParticles.shader` (with URP fog), dual-layer parallax skyline, flapping bird flocks, patrolling drones, spinning AC fans, and pulsing aviation beacons.
 
 ### Coin Collection & Star Rating System
