@@ -4,14 +4,14 @@ public sealed class ParkourTrigger : MonoBehaviour
 {
     public enum Action { Checkpoint, Bounce, Hazard, Fall, PortalApproach, Portal, Vault, HangBar }
 
-    public Action Effect { private get; set; }
-    public Transform Spawn { private get; set; }
-    public int CheckpointNumber { private get; set; }
-    public Transform PadTop { private get; set; }
-    public float BounceSpeed { private get; set; } = 19.6f;
-    public float KnockbackForce { private get; set; } = 9.8f;
-    public Vector3 HangStartWorld { private get; set; }
-    public Vector3 HangEndWorld { private get; set; }
+    [field: SerializeField] public Action Effect { private get; set; }
+    [field: SerializeField] public Transform Spawn { private get; set; }
+    [field: SerializeField] public int CheckpointNumber { private get; set; }
+    [field: SerializeField] public Transform PadTop { private get; set; }
+    [field: SerializeField] public float BounceSpeed { private get; set; } = 19.6f;
+    [field: SerializeField] public float KnockbackForce { private get; set; } = 9.8f;
+    [field: SerializeField] public Vector3 HangStart { private get; set; }
+    [field: SerializeField] public Vector3 HangEnd { private get; set; }
 
     private Vector3 padScale;
     private float pulse;
@@ -54,7 +54,7 @@ public sealed class ParkourTrigger : MonoBehaviour
                 player.TriggerVault();
                 break;
             case Action.HangBar:
-                player.StartHang(HangStartWorld, HangEndWorld);
+                player.StartHang(transform.TransformPoint(HangStart), transform.TransformPoint(HangEnd));
                 break;
         }
     }

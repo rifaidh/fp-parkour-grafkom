@@ -337,7 +337,7 @@ public sealed class ParkourHud : IDisposable
 
     public void UpdateTime(int wholeSeconds)
     {
-        timeLabel.SetText("WAKTU   {0:00}:{1:00}", wholeSeconds / 60, wholeSeconds % 60);
+        timeLabel.text = $"WAKTU   {wholeSeconds / 60:00}:{wholeSeconds % 60:00}";
     }
 
     public void Dispose()

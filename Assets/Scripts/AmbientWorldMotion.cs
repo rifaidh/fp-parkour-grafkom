@@ -7,12 +7,14 @@ using UnityEngine;
 /// </summary>
 public sealed class AmbientWorldMotion : MonoBehaviour
 {
+    [System.Serializable]
     public struct FanEntry
     {
         public Transform Transform;
         public float Speed;
     }
 
+    [System.Serializable]
     public struct BeaconEntry
     {
         public Light Light;
@@ -21,6 +23,7 @@ public sealed class AmbientWorldMotion : MonoBehaviour
         public float Phase;
     }
 
+    [System.Serializable]
     public struct DroneEntry
     {
         public Transform Transform;
@@ -32,6 +35,7 @@ public sealed class AmbientWorldMotion : MonoBehaviour
         public float BobAmp;
     }
 
+    [System.Serializable]
     public struct BirdEntry
     {
         public Transform Root;
@@ -46,6 +50,7 @@ public sealed class AmbientWorldMotion : MonoBehaviour
         public float BobAmp;
     }
 
+    [System.Serializable]
     public struct PendulumEntry
     {
         public Transform Pivot;
@@ -54,6 +59,7 @@ public sealed class AmbientWorldMotion : MonoBehaviour
         public float Phase;
     }
 
+    [System.Serializable]
     public struct SliderEntry
     {
         public Transform Transform;
@@ -64,12 +70,12 @@ public sealed class AmbientWorldMotion : MonoBehaviour
         public float Phase;
     }
 
-    private readonly List<FanEntry> fans = new();
-    private readonly List<BeaconEntry> beacons = new();
-    private readonly List<DroneEntry> drones = new();
-    private readonly List<BirdEntry> birds = new();
-    private readonly List<PendulumEntry> pendulums = new();
-    private readonly List<SliderEntry> sliders = new();
+    [SerializeField] private List<FanEntry> fans = new();
+    [SerializeField] private List<BeaconEntry> beacons = new();
+    [SerializeField] private List<DroneEntry> drones = new();
+    [SerializeField] private List<BirdEntry> birds = new();
+    [SerializeField] private List<PendulumEntry> pendulums = new();
+    [SerializeField] private List<SliderEntry> sliders = new();
     private float elapsed;
 
     public void RegisterSlider(Transform target, Vector3 axis, float amplitude, float speed, float phase)
@@ -136,6 +142,17 @@ public sealed class AmbientWorldMotion : MonoBehaviour
                 FlapSpeed = flapSpeed,
                 BobAmp = bobAmp
             });
+    }
+
+    private void Start()
+    {
+        for (int i = 0; i < sliders.Count; i++)
+        {
+            var slider = sliders[i];
+            if (slider.Transform == null) continue;
+            slider.BaseLocalPos = slider.Transform.localPosition;
+            sliders[i] = slider;
+        }
     }
 
     private void Update()

@@ -18,6 +18,13 @@ public sealed partial class ParkourLevel : MonoBehaviour
     [SerializeField] private Shader particleShader = null;
     [SerializeField] private Transform[] rooftops = System.Array.Empty<Transform>();
 
+    [SerializeField] private ParkourLayout[] sceneLayouts = System.Array.Empty<ParkourLayout>();
+
+    public ParkourLayout GetSceneLayout(int level)
+    {
+        return level >= 1 && level <= sceneLayouts.Length ? sceneLayouts[level - 1] : null;
+    }
+
     private const float RoofHeight = 0.5f;
     private const float FallHeight = -20f;
     private static readonly Color Warm = new(1f, 0.72f, 0.30f);
@@ -57,6 +64,124 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
         int currentLevel = ParkourLevelCatalog.CurrentLevel;
         activeTheme = ParkourLevelCatalog.GetTheme(currentLevel);
+        ParkourLayout layout = GetSceneLayout(currentLevel);
+        foreach (var entry in sceneLayouts)
+            if (entry != null) entry.gameObject.SetActive(entry == layout);
+
+        var prefab = layout == null ? Resources.Load<GameObject>($"ParkourLayouts/Level{currentLevel:00}") : null;
+        if (layout == null && prefab == null)
+        {
+            layout = BuildEnvironment(currentLevel);
+        }
+        else
+        {
+            foreach (var roof in rooftops)
+                if (roof != null) roof.gameObject.SetActive(false);
+            GetCoinTemplateAndHideOriginals();
+            if (layout == null)
+            {
+                var level = Instantiate(prefab, transform);
+                level.name = $"Level {currentLevel:00} - {activeTheme.Title}";
+                layout = level.GetComponent<ParkourLayout>();
+            }
+
+            sparkMaterial = layout.portalAura.GetComponent<ParticleSystemRenderer>().sharedMaterial;
+            portalEnergyMaterial = Own(new Material(layout.portalEnergy));
+            foreach (var renderer in layout.GetComponentsInChildren<MeshRenderer>(true))
+                if (renderer.sharedMaterial == layout.portalEnergy)
+                    renderer.sharedMaterial = portalEnergyMaterial;
+        }
+
+        SetupLighting(activeTheme);
+        if (layout.skylinePrefab != null)
+        {
+            var skyline = Instantiate(layout.skylinePrefab, transform);
+            skyline.name = layout.skylinePrefab.name;
+        }
+
+        var clouds = layout.cloudPrefab != null ? Instantiate(layout.cloudPrefab, transform) : layout.clouds;
+        if (clouds != null) clouds.name = "Lautan Awan";
+        StartClouds(clouds);
+        radarLayer = LayerMask.NameToLayer("Minimap");
+        Transform start = layout.spawn;
+
+        var player = new GameObject("Player");
+        player.SetActive(false);
+        player.tag = "Player";
+        player.transform.SetPositionAndRotation(start.position, start.rotation);
+        var controller = player.AddComponent<CharacterController>();
+        controller.center = new Vector3(0, 0.87f, 0);
+        controller.height = 1.74f;
+        controller.radius = 0.30f;
+        controller.skinWidth = 0.035f;
+        controller.stepOffset = 0.25f;
+        controller.minMoveDistance = 0f;
+
+        // Adopt existing scene Main Camera so Display 1 renders seamlessly in both Edit Mode and Play Mode!
+        Camera camera = Camera.main;
+        if (camera == null)
+        {
+            camera = Node("Main Camera", player.transform, new Vector3(0, 1.61f, 0)).gameObject.AddComponent<Camera>();
+            camera.tag = "MainCamera";
+            camera.gameObject.AddComponent<AudioListener>();
+        }
+        else
+        {
+            camera.transform.SetParent(player.transform, false);
+            camera.transform.localPosition = new Vector3(0f, 1.61f, 0f);
+            camera.transform.localRotation = Quaternion.identity;
+            if (camera.GetComponent<AudioListener>() == null)
+                camera.gameObject.AddComponent<AudioListener>();
+        }
+        camera.nearClipPlane = 0.04f;
+        camera.farClipPlane = 240f;
+        camera.fieldOfView = 72f;
+        camera.cullingMask &= ~(1 << radarLayer);
+
+        var movement = player.AddComponent<PlayerController>();
+        BuildPlayerAvatar(player.transform, movement);
+        var score = player.AddComponent<PlayerScore>();
+        score.Initialize(layout.coins.Length);
+        var run = player.AddComponent<ParkourRun>();
+        run.LevelNumber = currentLevel;
+        run.LevelTitle = activeTheme.Title;
+        run.InitialSpawn = start;
+        run.FallHeight = FallHeight;
+        run.Gate = layout.gate;
+        run.PortalAura = layout.portalAura;
+        run.PortalLight = layout.portalLight;
+        run.PortalEnergyMaterial = portalEnergyMaterial;
+        run.CoinSparkles = BuildCoinSparkles();
+
+        var radar = Node("Minimap Camera", transform, new Vector3(start.position.x, 42f, start.position.z)).gameObject.AddComponent<Camera>();
+        radar.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        radar.depth = -2;
+        radar.orthographic = true;
+        radar.orthographicSize = 22f;
+        radar.nearClipPlane = 0.1f;
+        radar.farClipPlane = 45f;
+        radar.clearFlags = CameraClearFlags.SolidColor;
+        radar.backgroundColor = new Color(0.035f, 0.085f, 0.12f);
+        radar.cullingMask = 1 << radarLayer;
+        radar.allowHDR = false;
+        radar.allowMSAA = false;
+        radar.targetTexture = radarTexture;
+        radar.gameObject.AddComponent<MinimapFollow>().player = player.transform;
+        run.RadarCamera = radar;
+
+        var ui = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+        ui.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();
+        hud = new ParkourHud(run, movement, hudFont, joystickPrefab, radarTexture);
+        touchAvailable = TouchAvailable();
+        run.Hud = hud;
+        movement.BindTouch(hud.Joystick, hud.TouchLook);
+        score.BindLabel(hud.ScoreLabel);
+        player.SetActive(true);
+    }
+
+    private ParkourLayout BuildEnvironment(int currentLevel)
+    {
+        activeTheme = ParkourLevelCatalog.GetTheme(currentLevel);
         ambientMotion = gameObject.AddComponent<AmbientWorldMotion>();
 
         radarLayer = LayerMask.NameToLayer("Minimap");
@@ -72,7 +197,7 @@ public sealed partial class ParkourLevel : MonoBehaviour
         portalEnergyMaterial = CreatePortalEnergyMaterial();
         skylineWindowMaterial = CreateSkylineWindowMaterial(activeTheme);
 
-        SetupAtmosphere(activeTheme);
+        var clouds = BuildClouds();
         BuildCity(currentLevel);
         BuildAmbientDrones();
 
@@ -132,80 +257,43 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
         MakeTrigger("Fall Kill Zone", transform, new Vector3(0f, FallHeight - 1f, 45f),
             new Vector3(360f, 2f, 420f), ParkourTrigger.Action.Fall);
-
-        var player = new GameObject("Player");
-        player.SetActive(false);
-        player.tag = "Player";
-        player.transform.SetPositionAndRotation(start.position, start.rotation);
-        var controller = player.AddComponent<CharacterController>();
-        controller.center = new Vector3(0, 0.87f, 0);
-        controller.height = 1.74f;
-        controller.radius = 0.30f;
-        controller.skinWidth = 0.035f;
-        controller.stepOffset = 0.25f;
-        controller.minMoveDistance = 0f;
-
-        // Adopt existing scene Main Camera so Display 1 renders seamlessly in both Edit Mode and Play Mode!
-        Camera camera = Camera.main;
-        if (camera == null)
-        {
-            camera = Node("Main Camera", player.transform, new Vector3(0, 1.61f, 0)).gameObject.AddComponent<Camera>();
-            camera.tag = "MainCamera";
-            camera.gameObject.AddComponent<AudioListener>();
-        }
-        else
-        {
-            camera.transform.SetParent(player.transform, false);
-            camera.transform.localPosition = new Vector3(0f, 1.61f, 0f);
-            camera.transform.localRotation = Quaternion.identity;
-            if (camera.GetComponent<AudioListener>() == null)
-                camera.gameObject.AddComponent<AudioListener>();
-        }
-        camera.nearClipPlane = 0.04f;
-        camera.farClipPlane = 240f;
-        camera.fieldOfView = 72f;
-        camera.cullingMask &= ~(1 << radarLayer);
-
-        var movement = player.AddComponent<PlayerController>();
-        BuildPlayerAvatar(player.transform, movement);
-        var score = player.AddComponent<PlayerScore>();
-        score.Initialize(activeCoins.Length);
-        var run = player.AddComponent<ParkourRun>();
-        run.LevelNumber = currentLevel;
-        run.LevelTitle = activeTheme.Title;
-        run.InitialSpawn = start;
-        run.FallHeight = FallHeight;
-        run.Gate = gate;
-        run.PortalAura = aura;
-        run.PortalLight = portalLight;
-        run.PortalEnergyMaterial = portalEnergyMaterial;
-        run.CoinSparkles = BuildCoinSparkles();
-
-        var radar = Node("Minimap Camera", transform, new Vector3(start.position.x, 42f, start.position.z)).gameObject.AddComponent<Camera>();
-        radar.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-        radar.depth = -2;
-        radar.orthographic = true;
-        radar.orthographicSize = 22f;
-        radar.nearClipPlane = 0.1f;
-        radar.farClipPlane = 45f;
-        radar.clearFlags = CameraClearFlags.SolidColor;
-        radar.backgroundColor = new Color(0.035f, 0.085f, 0.12f);
-        radar.cullingMask = 1 << radarLayer;
-        radar.allowHDR = false;
-        radar.allowMSAA = false;
-        radar.targetTexture = radarTexture;
-        radar.gameObject.AddComponent<MinimapFollow>().player = player.transform;
-        run.RadarCamera = radar;
-
-        var ui = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-        ui.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();
-        hud = new ParkourHud(run, movement, hudFont, joystickPrefab, radarTexture);
-        touchAvailable = TouchAvailable();
-        run.Hud = hud;
-        movement.BindTouch(hud.Joystick, hud.TouchLook);
-        score.BindLabel(hud.ScoreLabel);
-        player.SetActive(true);
+        var layout = gameObject.AddComponent<ParkourLayout>();
+        layout.spawn = start;
+        layout.gate = gate;
+        layout.portalAura = aura;
+        layout.portalLight = portalLight;
+        layout.clouds = clouds;
+        layout.portalEnergy = portalEnergyMaterial;
+        layout.coins = activeCoins;
+        return layout;
     }
+
+#if UNITY_EDITOR
+    public ParkourLayout BakeEnvironment(int level, System.Action<Object> saveAsset)
+    {
+        var authoredRoofs = rooftops;
+        var authoredCoins = coins;
+        rooftops = new Transform[authoredRoofs.Length];
+        for (int i = 0; i < authoredRoofs.Length; i++)
+            rooftops[i] = Instantiate(authoredRoofs[i], authoredRoofs[i].position, authoredRoofs[i].rotation, transform);
+        coins = new GameObject[authoredCoins.Length];
+        for (int i = 0; i < authoredCoins.Length; i++)
+            if (authoredCoins[i] != null)
+                coins[i] = Instantiate(authoredCoins[i], authoredCoins[i].transform.position, authoredCoins[i].transform.rotation, transform);
+
+        var layout = BuildEnvironment(level);
+        foreach (var coin in coins)
+            if (coin != null) DestroyImmediate(coin);
+        if (level != 1)
+            foreach (var roof in rooftops)
+                if (roof != null) DestroyImmediate(roof.gameObject);
+
+        foreach (var asset in generatedAssets)
+            if (asset != null) saveAsset(asset);
+        generatedAssets.Clear();
+        return layout;
+    }
+#endif
 
     private void BuildPlayerAvatar(Transform player, PlayerController movement)
     {
@@ -899,8 +987,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         // Generous grab trigger volume near the entry/rail
         var grabTrigger = MakeTrigger("Sensor Gantung", rack, new Vector3(0f, -0.35f, -spanLen * 0.15f),
             new Vector3(1.9f, 1.55f, spanLen * 0.72f), ParkourTrigger.Action.HangBar);
-        grabTrigger.HangStartWorld = startWorld;
-        grabTrigger.HangEndWorld = endWorld;
+        grabTrigger.HangStart = grabTrigger.transform.InverseTransformPoint(startWorld);
+        grabTrigger.HangEnd = grabTrigger.transform.InverseTransformPoint(endWorld);
     }
 
     private void BuildSwingingPendulum(Transform roof, float zLocal, float speed, float phase)
@@ -1104,8 +1192,11 @@ public sealed partial class ParkourLevel : MonoBehaviour
         hud = null;
         for (int index = generatedAssets.Count - 1; index >= 0; index--)
         {
-            if (generatedAssets[index] != null)
-                Destroy(generatedAssets[index]);
+            if (generatedAssets[index] == null) continue;
+            if (Application.isPlaying) Destroy(generatedAssets[index]);
+#if UNITY_EDITOR
+            else if (!UnityEditor.EditorUtility.IsPersistent(generatedAssets[index])) DestroyImmediate(generatedAssets[index]);
+#endif
         }
         generatedAssets.Clear();
     }
@@ -1147,7 +1238,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         var temp = GameObject.CreatePrimitive(type);
         var mesh = temp.GetComponent<MeshFilter>().sharedMesh;
         temp.SetActive(false);
-        Destroy(temp);
+        if (Application.isPlaying) Destroy(temp);
+        else DestroyImmediate(temp);
         if (type == PrimitiveType.Cube) cubeMesh = mesh;
         else if (type == PrimitiveType.Cylinder) cylinderMesh = mesh;
         else if (type == PrimitiveType.Quad) quadMesh = mesh;

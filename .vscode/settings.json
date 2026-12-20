@@ -67,5 +67,5 @@
         "*.sln": "*.csproj",
         "*.slnx": "*.csproj"
     },
-    "dotnet.defaultSolution": "fps-tutorials-base.slnx"
+    "dotnet.defaultSolution": "fp-parkour-grafkom.slnx"
 }

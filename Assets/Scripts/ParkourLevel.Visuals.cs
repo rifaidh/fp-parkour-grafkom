@@ -22,7 +22,7 @@ public sealed partial class ParkourLevel
 
     private Material originalSkybox;
 
-    private void SetupAtmosphere(ParkourLevelTheme theme)
+    private void SetupLighting(ParkourLevelTheme theme)
     {
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
@@ -68,6 +68,10 @@ public sealed partial class ParkourLevel
             RenderSettings.skybox = sky;
         }
 
+    }
+
+    private ParticleSystem BuildClouds()
+    {
         var clouds = Particles("Lautan Awan", transform, new Vector3(0, FallHeight, 30f),
             ParticleMaterial("Awan", CreateParticleTexture(true)));
         var main = clouds.main;
@@ -95,6 +99,12 @@ public sealed partial class ParkourLevel
         drift.z = new ParticleSystem.MinMaxCurve(0.04f, 0.23f);
         FadeParticles(clouds, 0.16f, 0.8f);
         clouds.GetComponent<ParticleSystemRenderer>().renderMode = ParticleSystemRenderMode.HorizontalBillboard;
+        return clouds;
+    }
+
+    private static void StartClouds(ParticleSystem clouds)
+    {
+        if (clouds == null) return;
         clouds.Simulate(36f, false, true, false);
         clouds.Play();
     }
