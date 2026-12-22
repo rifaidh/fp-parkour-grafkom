@@ -63,7 +63,7 @@ public sealed class ParkourLevelTheme
 
 public static class ParkourLevelCatalog
 {
-    public const int MaxLevel = 5;
+    public const int MaxLevel = 3;
     public static int CurrentLevel { get; set; } = 1;
     public static bool IsThirdPerson { get; set; } = false;
 
@@ -101,32 +101,6 @@ public static class ParkourLevelCatalog
                     new Color(0.40f, 0.36f, 0.34f),
                     new Color(1.0f, 0.78f, 0.46f), new Color(0.94f, 0.62f, 0.42f),
                     104f, 3.7f, 1.35f);
-
-            case 4:
-                return new ParkourLevelTheme(
-                    4, "LANGIT KELABU", "Jalur zig-zag & platform ganda",
-                    new Color(0.38f, 0.48f, 0.58f), new Color(0.30f, 0.38f, 0.44f),
-                    new Color(0.50f, 0.58f, 0.66f), 0.0145f,
-                    new Color(0.84f, 0.90f, 0.98f), 1.25f, new Vector3(48f, 30f, 0f),
-                    new Color(0.50f, 0.60f, 0.70f), new Color(0.28f, 0.35f, 0.42f), new Color(0.12f, 0.16f, 0.20f),
-                    new Color(0.10f, 0.14f, 0.18f), new Color(0.50f, 0.56f, 0.62f),
-                    new Color(0.92f, 0.58f, 0.18f), new Color(0.32f, 0.86f, 0.90f),
-                    new Color(0.34f, 0.39f, 0.44f),
-                    new Color(0.96f, 0.86f, 0.62f), new Color(0.48f, 0.82f, 0.94f),
-                    118f, 4.1f, 1.15f);
-
-            case 5:
-                return new ParkourLevelTheme(
-                    5, "CAKRAWALA AKHIR", "Ujian puncak lima tahap",
-                    new Color(0.22f, 0.30f, 0.44f), new Color(0.18f, 0.22f, 0.28f),
-                    new Color(0.28f, 0.34f, 0.44f), 0.0115f,
-                    new Color(1.0f, 0.84f, 0.64f), 1.15f, new Vector3(16f, -68f, 0f),
-                    new Color(0.34f, 0.44f, 0.58f), new Color(0.22f, 0.28f, 0.38f), new Color(0.10f, 0.13f, 0.18f),
-                    new Color(0.08f, 0.11f, 0.16f), new Color(0.46f, 0.52f, 0.58f),
-                    new Color(1.0f, 0.68f, 0.22f), new Color(0.24f, 0.96f, 0.78f),
-                    new Color(0.28f, 0.32f, 0.38f),
-                    new Color(1.0f, 0.82f, 0.48f), new Color(0.40f, 0.78f, 0.96f),
-                    132f, 4.45f, 0.95f);
 
             default:
                 return new ParkourLevelTheme(

@@ -61,7 +61,7 @@ public sealed class ParkourHud : IDisposable
         var scaler = canvas.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1280f, 720f);
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
 
         safe = Rect("Safe Area", canvas.transform);
         Stretch(safe);
@@ -82,9 +82,9 @@ public sealed class ParkourHud : IDisposable
         timeLabel = Label("Timer", stats, string.Empty, 16, Mist, left, left, new Vector2(15, -108), new Vector2(244, 22), true);
         UpdateTime(0);
 
-        Button("Restart", safe, right, right, new Vector2(-24, -22), new Vector2(106, 44), run.Restart);
-        Button("?", safe, right, right, new Vector2(-138, -22), new Vector2(44, 44), run.ToggleHelp);
-        cameraModeLabel = Button(player.IsThirdPerson ? "3P" : "1P", safe, right, right, new Vector2(-190, -22), new Vector2(54, 44), player.ToggleCameraMode);
+        Button("Restart", safe, right, right, new Vector2(-24, -22), new Vector2(106, 48), run.Restart);
+        Button("?", safe, right, right, new Vector2(-138, -22), new Vector2(48, 48), run.ToggleHelp);
+        cameraModeLabel = Button(player.IsThirdPerson ? "3P" : "1P", safe, right, right, new Vector2(-194, -22), new Vector2(54, 48), player.ToggleCameraMode);
         player.CameraModeChanged += OnCameraModeChanged;
 
         var radar = Rect("Radar", safe, right, right, new Vector2(-24, -80), new Vector2(158, 158));
@@ -135,10 +135,15 @@ public sealed class ParkourHud : IDisposable
         Stretch(controls);
         touchControls = controls.gameObject;
         var joystick = Object.Instantiate(joystickPrefab, controls);
-        SetRect((RectTransform)joystick.transform, Vector2.zero, Vector2.zero, new Vector2(36, 28), new Vector2(140, 140));
+        // Match the centered pivot used by the joystick when it starts.
+        var joystickRect = (RectTransform)joystick.transform;
+        SetRect(joystickRect, Vector2.zero, center, new Vector2(106, 106), new Vector2(140, 140));
         Joystick = joystick.GetComponent<Joystick>();
+        Joystick.HandleRange = 0.5f;
+        if (joystickRect.Find("Handle") is RectTransform handle)
+            handle.sizeDelta = new Vector2(64, 64);
 
-        var jump = Rect("Lompat", controls, Vector2.right, Vector2.right, new Vector2(-36, 30), new Vector2(105, 105));
+        var jump = Rect("Lompat", controls, Vector2.right, Vector2.right, new Vector2(-36, 36), new Vector2(105, 105));
         Image(jump, new Color(0.025f, 0.19f, 0.24f, 0.87f), circle).raycastTarget = true;
         Image(Rect("Lingkaran Lompat", jump, center, center, Vector2.zero, new Vector2(86, 86)), new Color(0.055f, 0.33f, 0.37f, 0.96f), circle);
         Label("Ikon", jump, "▲", 22, Aqua, center, center, new Vector2(0, 11), new Vector2(64, 26), true).alignment = TextAlignmentOptions.Center;
@@ -147,7 +152,7 @@ public sealed class ParkourHud : IDisposable
         press.callback.AddListener(_ => player.QueueJump());
         jump.gameObject.AddComponent<EventTrigger>().triggers.Add(press);
 
-        var slideBtn = Rect("Slide", controls, Vector2.right, Vector2.right, new Vector2(-158, 30), new Vector2(88, 88));
+        var slideBtn = Rect("Slide", controls, Vector2.right, Vector2.right, new Vector2(-158, 36), new Vector2(88, 88));
         Image(slideBtn, new Color(0.025f, 0.19f, 0.24f, 0.87f), circle).raycastTarget = true;
         Image(Rect("Lingkaran Slide", slideBtn, center, center, Vector2.zero, new Vector2(70, 70)), new Color(0.18f, 0.26f, 0.34f, 0.96f), circle);
         Label("Ikon Slide", slideBtn, "▼", 18, Aqua, center, center, new Vector2(0, 10), new Vector2(54, 22), true).alignment = TextAlignmentOptions.Center;
@@ -170,11 +175,11 @@ public sealed class ParkourHud : IDisposable
         {
             int targetLevel = lvl;
             bool isCurrent = lvl == run.LevelNumber;
-            var lbl = Button($"LV {lvl}", helpPanel, left, left, new Vector2(32 + (lvl - 1) * 90, -304), new Vector2(82, 40),
+            var lbl = Button($"LV {lvl}", helpPanel, left, left, new Vector2(32 + (lvl - 1) * 90, -304), new Vector2(82, 48),
                 () => run.LoadLevel(targetLevel));
             lbl.color = isCurrent ? Aqua : Paper;
         }
-        Button("Lanjut", helpPanel, Vector2.right, Vector2.right, new Vector2(-28, 22), new Vector2(118, 42), run.ToggleHelp);
+        Button("Lanjut", helpPanel, Vector2.right, Vector2.right, new Vector2(-28, 22), new Vector2(118, 48), run.ToggleHelp);
 
         var victoryPanel = Modal("Hasil", "Level selesai", new Vector2(500, 412), out victory);
         for (int i = 0; i < 3; i++)
@@ -191,8 +196,8 @@ public sealed class ParkourHud : IDisposable
 
         resultsLabel = Label("Statistik Akhir", victoryPanel, "", 21, Paper, left, left, new Vector2(42, -196), new Vector2(416, 118));
         resultsLabel.alignment = TextAlignmentOptions.Center;
-        Button("Ulangi", victoryPanel, Vector2.zero, Vector2.zero, new Vector2(32, 24), new Vector2(124, 44), run.Restart);
-        nextLevelButtonLabel = Button("Level Berikutnya", victoryPanel, Vector2.right, Vector2.right, new Vector2(-32, 24), new Vector2(204, 44), run.NextLevel);
+        Button("Ulangi", victoryPanel, Vector2.zero, Vector2.zero, new Vector2(32, 24), new Vector2(124, 48), run.Restart);
+        nextLevelButtonLabel = Button("Level Berikutnya", victoryPanel, Vector2.right, Vector2.right, new Vector2(-32, 24), new Vector2(204, 48), run.NextLevel);
 
         var flashRect = Rect("Flash Respawn", canvas.transform);
         Stretch(flashRect);

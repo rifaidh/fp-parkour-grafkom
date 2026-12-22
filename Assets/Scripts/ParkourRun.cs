@@ -43,7 +43,7 @@ public sealed class ParkourRun : MonoBehaviour
         score.CoinCollected += OnCoinCollected;
         if (PortalEnergyMaterial != null)
             PortalEnergyMaterial.SetFloat(ActiveAmountId, 0.35f);
-        ShowMessage($"LV {LevelNumber:00} · {LevelTitle} — Kumpulkan koin untuk rating ★ (80%+ = 3★)!", 4.5f);
+        ShowMessage($"LV {LevelNumber:00} · {LevelTitle} — Kumpulkan minimal 80% koin untuk 3 bintang!", 4.5f);
     }
 
     private void Update()
@@ -145,9 +145,9 @@ public sealed class ParkourRun : MonoBehaviour
 
         int stars = score.StarRating;
         if (stars >= 3)
-            ShowMessage("Portal terbuka penuh! (3★ siap diraih)", 2.5f);
+            ShowMessage("Portal terbuka penuh! (3 bintang siap diraih)", 2.5f);
         else
-            ShowMessage($"Portal terbuka — Koin {score.Collected}/{score.TotalCollectibles} ({score.Percentage}% · {stars}★)", 2.6f);
+            ShowMessage($"Portal terbuka — Koin {score.Collected}/{score.TotalCollectibles} ({score.Percentage}% · {stars} bintang)", 2.6f);
     }
 
     public void EnterFinish()
@@ -217,7 +217,7 @@ public sealed class ParkourRun : MonoBehaviour
             threeStarAlerted = true;
             if (PortalLight != null) PortalLight.color = new Color(0.22f, 1f, 0.8f);
             if (PortalAura != null) PortalAura.Play();
-            ShowMessage($"Mantap! {score.Percentage}% koin — 3★ tercapai!", 3.2f);
+            ShowMessage($"Mantap! {score.Percentage}% koin — 3 bintang tercapai!", 3.2f);
         }
         else if (score.HasAllCoins)
         {

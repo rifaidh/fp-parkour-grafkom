@@ -37,6 +37,7 @@ public class PlayerController : MonoBehaviour
     private const float JumpBuffer = 0.16f;
     private const float CoyoteTime = 0.12f;
 
+    [System.Serializable]
     public struct AvatarRig
     {
         public Transform Root;
@@ -61,7 +62,7 @@ public class PlayerController : MonoBehaviour
     private InputAction runInput;
     private InputAction jumpInput;
     private MovingPlatform activePlatform;
-    private AvatarRig avatar;
+    [SerializeField] private AvatarRig avatar;
     private Vector3 cameraBaseLocalPos;
     private Vector3 smoothedPivotWorld;
     private Vector3 worldHorizontalVelocity;
@@ -303,6 +304,7 @@ public class PlayerController : MonoBehaviour
         jumpInput = InputSystem.actions?.FindAction("Jump");
         currentMoveSpeed = WalkSpeed;
         isThirdPerson = ParkourLevelCatalog.IsThirdPerson;
+        if (avatar.Root != null) avatar.Root.gameObject.SetActive(isThirdPerson);
         cameraModeBlend = isThirdPerson ? 1f : 0f;
         targetYaw = currentYaw = avatarYaw = transform.eulerAngles.y;
         targetPitch = currentPitch = 0f;

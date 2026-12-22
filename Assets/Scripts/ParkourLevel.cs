@@ -25,6 +25,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         return level >= 1 && level <= sceneLayouts.Length ? sceneLayouts[level - 1] : null;
     }
 
+    [SerializeField] private GameObject playerPrefab;
+
     private const float RoofHeight = 0.5f;
     private const float FallHeight = -20f;
     private static readonly Color Warm = new(1f, 0.72f, 0.30f);
@@ -55,42 +57,24 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
     private void Awake()
     {
-        if (rooftops == null || rooftops.Length < 4)
-        {
-            Debug.LogError("ParkourLevel memerlukan minimal 4 rooftop pada Inspector.", this);
-            enabled = false;
-            return;
-        }
-
         int currentLevel = ParkourLevelCatalog.CurrentLevel;
         activeTheme = ParkourLevelCatalog.GetTheme(currentLevel);
         ParkourLayout layout = GetSceneLayout(currentLevel);
         foreach (var entry in sceneLayouts)
             if (entry != null) entry.gameObject.SetActive(entry == layout);
 
-        var prefab = layout == null ? Resources.Load<GameObject>($"ParkourLayouts/Level{currentLevel:00}") : null;
-        if (layout == null && prefab == null)
+        if (layout == null)
         {
-            layout = BuildEnvironment(currentLevel);
+            Debug.LogError($"Hubungkan layout Level {currentLevel:00} dari Hierarchy pada Scene Layouts.", this);
+            enabled = false;
+            return;
         }
-        else
-        {
-            foreach (var roof in rooftops)
-                if (roof != null) roof.gameObject.SetActive(false);
-            GetCoinTemplateAndHideOriginals();
-            if (layout == null)
-            {
-                var level = Instantiate(prefab, transform);
-                level.name = $"Level {currentLevel:00} - {activeTheme.Title}";
-                layout = level.GetComponent<ParkourLayout>();
-            }
 
-            sparkMaterial = layout.portalAura.GetComponent<ParticleSystemRenderer>().sharedMaterial;
-            portalEnergyMaterial = Own(new Material(layout.portalEnergy));
-            foreach (var renderer in layout.GetComponentsInChildren<MeshRenderer>(true))
-                if (renderer.sharedMaterial == layout.portalEnergy)
-                    renderer.sharedMaterial = portalEnergyMaterial;
-        }
+        sparkMaterial = layout.portalAura.GetComponent<ParticleSystemRenderer>().sharedMaterial;
+        portalEnergyMaterial = Own(new Material(layout.portalEnergy));
+        foreach (var renderer in layout.GetComponentsInChildren<MeshRenderer>(true))
+            if (renderer.sharedMaterial == layout.portalEnergy)
+                renderer.sharedMaterial = portalEnergyMaterial;
 
         SetupLighting(activeTheme);
         if (layout.skylinePrefab != null)
@@ -105,44 +89,24 @@ public sealed partial class ParkourLevel : MonoBehaviour
         radarLayer = LayerMask.NameToLayer("Minimap");
         Transform start = layout.spawn;
 
-        var player = new GameObject("Player");
-        player.SetActive(false);
-        player.tag = "Player";
-        player.transform.SetPositionAndRotation(start.position, start.rotation);
-        var controller = player.AddComponent<CharacterController>();
-        controller.center = new Vector3(0, 0.87f, 0);
-        controller.height = 1.74f;
-        controller.radius = 0.30f;
-        controller.skinWidth = 0.035f;
-        controller.stepOffset = 0.25f;
-        controller.minMoveDistance = 0f;
+        if (playerPrefab == null)
+        {
+            Debug.LogError("Prefab player belum ditetapkan.", this);
+            enabled = false;
+            return;
+        }
 
-        // Adopt existing scene Main Camera so Display 1 renders seamlessly in both Edit Mode and Play Mode!
-        Camera camera = Camera.main;
-        if (camera == null)
-        {
-            camera = Node("Main Camera", player.transform, new Vector3(0, 1.61f, 0)).gameObject.AddComponent<Camera>();
-            camera.tag = "MainCamera";
-            camera.gameObject.AddComponent<AudioListener>();
-        }
-        else
-        {
-            camera.transform.SetParent(player.transform, false);
-            camera.transform.localPosition = new Vector3(0f, 1.61f, 0f);
-            camera.transform.localRotation = Quaternion.identity;
-            if (camera.GetComponent<AudioListener>() == null)
-                camera.gameObject.AddComponent<AudioListener>();
-        }
-        camera.nearClipPlane = 0.04f;
-        camera.farClipPlane = 240f;
-        camera.fieldOfView = 72f;
+        var previewCamera = Camera.main;
+        var player = Instantiate(playerPrefab, start.position, start.rotation);
+        player.name = "Player";
+        if (previewCamera != null) previewCamera.gameObject.SetActive(false);
+        var camera = player.GetComponentInChildren<Camera>(true);
         camera.cullingMask &= ~(1 << radarLayer);
 
-        var movement = player.AddComponent<PlayerController>();
-        BuildPlayerAvatar(player.transform, movement);
-        var score = player.AddComponent<PlayerScore>();
+        var movement = player.GetComponent<PlayerController>();
+        var score = player.GetComponent<PlayerScore>();
         score.Initialize(layout.coins.Length);
-        var run = player.AddComponent<ParkourRun>();
+        var run = player.GetComponent<ParkourRun>();
         run.LevelNumber = currentLevel;
         run.LevelTitle = activeTheme.Title;
         run.InitialSpawn = start;
@@ -271,6 +235,9 @@ public sealed partial class ParkourLevel : MonoBehaviour
 #if UNITY_EDITOR
     public ParkourLayout BakeEnvironment(int level, System.Action<Object> saveAsset)
     {
+        if (rooftops == null || rooftops.Length < 4)
+            throw new System.InvalidOperationException("Isi referensi rooftop dan koin dari arsip Template Generator sebelum membuat layout baru.");
+
         var authoredRoofs = rooftops;
         var authoredCoins = coins;
         rooftops = new Transform[authoredRoofs.Length];
@@ -292,6 +259,39 @@ public sealed partial class ParkourLevel : MonoBehaviour
             if (asset != null) saveAsset(asset);
         generatedAssets.Clear();
         return layout;
+    }
+#endif
+
+#if UNITY_EDITOR
+    public GameObject BakePlayerPrefab(System.Action<Object> saveAsset)
+    {
+        var player = new GameObject("Player");
+        player.SetActive(false);
+        player.tag = "Player";
+
+        var controller = player.AddComponent<CharacterController>();
+        controller.center = new Vector3(0f, 0.87f, 0f);
+        controller.height = 1.74f;
+        controller.radius = 0.30f;
+        controller.skinWidth = 0.035f;
+        controller.stepOffset = 0.25f;
+        controller.minMoveDistance = 0f;
+        var camera = Node("Main Camera", player.transform, new Vector3(0f, 1.61f, 0f)).gameObject.AddComponent<Camera>();
+        camera.tag = "MainCamera";
+        camera.nearClipPlane = 0.04f;
+        camera.farClipPlane = 240f;
+        camera.fieldOfView = 72f;
+        camera.gameObject.AddComponent<AudioListener>();
+
+        var movement = player.AddComponent<PlayerController>();
+        player.AddComponent<PlayerScore>();
+        player.AddComponent<ParkourRun>();
+        BuildPlayerAvatar(player.transform, movement);
+        player.transform.Find("Avatar Runner").gameObject.SetActive(true);
+        foreach (var asset in generatedAssets)
+            if (asset != null) saveAsset(asset);
+        generatedAssets.Clear();
+        return player;
     }
 #endif
 
@@ -598,7 +598,7 @@ public sealed partial class ParkourLevel : MonoBehaviour
                 checkpointIndices = new[] { 2, 3 };
                 break;
 
-            case 3: // Medium
+            default: // Final level
                 positions = new[]
                 {
                     new Vector3(0f, 0f, 0f),
@@ -617,45 +617,6 @@ public sealed partial class ParkourLevel : MonoBehaviour
                 checkpointIndices = new[] { 1, 3 };
                 break;
 
-            case 4: // Hard
-                positions = new[]
-                {
-                    new Vector3(0f, 0f, 0f),
-                    new Vector3(0f, 0.4f, 15.4f),
-                    new Vector3(8.5f, 0.6f, 34.5f),
-                    new Vector3(8.5f, 4.8f, 49.8f),
-                    new Vector3(0f, 5.2f, 69.0f),
-                    new Vector3(0f, 9.5f, 84.2f)
-                };
-                labels = new[] { "RUN", "PALANG", "COMBO", "ORBIT", "PUNCAK", "PORTAL" };
-                hurdleIndices = new[] { 2, 4 };
-                sweeperIndices = new[] { 1, 3 };
-                slideIndices = new[] { 2, 4 };
-                bounceIndices = new[] { 2, 4 };
-                platformPairs = new[] { 1, 2, 3, 4 };
-                hangPairs = new[] { 1, 2 };
-                checkpointIndices = new[] { 2, 4 };
-                break;
-
-            default: // Level 5 — Master Finale
-                positions = new[]
-                {
-                    new Vector3(0f, 0f, 0f),
-                    new Vector3(-8.5f, 0.5f, 19.0f),
-                    new Vector3(-8.5f, 4.8f, 34.2f),
-                    new Vector3(8.5f, 5.2f, 54.5f),
-                    new Vector3(8.5f, 5.6f, 69.8f),
-                    new Vector3(8.5f, 10.0f, 85.0f)
-                };
-                labels = new[] { "RUN", "GAUNTLET", "PALANG", "SPRINT", "FINALE", "PORTAL" };
-                hurdleIndices = new[] { 1, 3, 4 };
-                sweeperIndices = new[] { 2, 4 };
-                slideIndices = new[] { 1, 3 };
-                bounceIndices = new[] { 1, 4 };
-                platformPairs = new[] { 0, 1, 2, 3 };
-                hangPairs = new[] { 0, 1, 2, 3 };
-                checkpointIndices = new[] { 1, 3 };
-                break;
         }
 
         activeRooftops = new Transform[positions.Length];
@@ -788,8 +749,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         for (int edge = -1; edge <= 1; edge += 2)
             Box("Lis Fasad", details, new Vector3(0, -0.6f, 6.06f * edge), new Vector3(12.1f, 0.48f, 0.28f), trim);
 
-        AddVent(details, roof, new Vector3(index == 1 ? -4.65f : 4.2f, RoofHeight, index == 0 ? -2.4f : 3.3f));
-        AddVent(details, roof, new Vector3(index == 1 ? 4.65f : -4.4f, RoofHeight, -1.8f));
+        AddVent(details, new Vector3(index == 1 ? -4.65f : 4.2f, RoofHeight, index == 0 ? -2.4f : 3.3f));
+        AddVent(details, new Vector3(index == 1 ? 4.65f : -4.4f, RoofHeight, -1.8f));
 
         // Subtle rooftop antenna beacon for silhouette depth
         var mast = Node("Antena Atap", roof, new Vector3(4.9f, RoofHeight, -4.9f));
@@ -806,10 +767,12 @@ public sealed partial class ParkourLevel : MonoBehaviour
         Sign(details, new Vector3(-4.66f, 1.95f, index == 1 ? -4.7f : 0.8f), $"{index + 1:00}   {zone}");
         var radarTile = Box("Siluet Radar", details, new Vector3(0, 21f - roof.position.y, 0), new Vector3(12.4f, 0.08f, 12.4f), mapRoof);
         radarTile.layer = radarLayer;
-        StaticBatchingUtility.Combine(details.gameObject);
+        // Keep individual primitive meshes serializable when baking in the Editor.
+        if (Application.isPlaying)
+            StaticBatchingUtility.Combine(details.gameObject);
     }
 
-    private void AddVent(Transform parent, Transform dynamicParent, Vector3 place)
+    private void AddVent(Transform parent, Vector3 place)
     {
         var vent = Node("Unit Ventilasi", parent, place);
         Box("Kaki Ventilasi", vent, new Vector3(0, 0.10f, 0), new Vector3(1.22f, 0.20f, 1.72f), steel, true);
@@ -819,13 +782,13 @@ public sealed partial class ParkourLevel : MonoBehaviour
         Cylinder("Tutup Kipas", vent, new Vector3(0, 1.02f, -0.44f), new Vector3(0.84f, 0.035f, 0.84f), steel);
         Cylinder("Tutup Kipas", vent, new Vector3(0, 1.02f, 0.44f), new Vector3(0.84f, 0.035f, 0.84f), steel);
 
-        // Spinning fan blades kept outside static batching
+        var fanMotion = vent.gameObject.AddComponent<AmbientWorldMotion>();
         for (int side = -1; side <= 1; side += 2)
         {
-            var fan = Node("Kipas AC", dynamicParent, place + new Vector3(0f, 1.05f, side * 0.44f));
+            var fan = Node(side < 0 ? "Kipas AC Kiri" : "Kipas AC Kanan", vent, new Vector3(0f, 1.05f, side * 0.44f));
             Box("Bilah 1", fan, Vector3.zero, new Vector3(0.72f, 0.025f, 0.10f), trim);
             Box("Bilah 2", fan, Vector3.zero, new Vector3(0.10f, 0.025f, 0.72f), trim);
-            ambientMotion.RegisterFan(fan, side > 0 ? 185f : -145f);
+            fanMotion.RegisterFan(fan, side > 0 ? 185f : -145f);
         }
     }
 
@@ -1012,7 +975,8 @@ public sealed partial class ParkourLevel : MonoBehaviour
         var hitCol = bumper.gameObject.AddComponent<BoxCollider>();
         hitCol.size = new Vector3(1.32f, 1.28f, 1.32f);
         hitCol.isTrigger = true;
-        Kinematic(bumper.gameObject).interpolation = RigidbodyInterpolation.Interpolate;
+        // The pivot already animates the cable and bumper together.
+        Kinematic(bumper.gameObject).interpolation = RigidbodyInterpolation.None;
         var trigger = bumper.gameObject.AddComponent<ParkourTrigger>();
         trigger.Effect = ParkourTrigger.Action.Hazard;
         trigger.KnockbackForce = 11.2f;
