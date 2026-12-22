@@ -163,7 +163,6 @@ public sealed partial class ParkourLevel : MonoBehaviour
 
         var clouds = BuildClouds();
         BuildCity(currentLevel);
-        BuildAmbientDrones();
 
         Animator gate;
         ParticleSystem aura;
@@ -216,8 +215,6 @@ public sealed partial class ParkourLevel : MonoBehaviour
         {
             BuildProceduralLevel(currentLevel, activeTheme, out gate, out aura, out portalLight, out start);
         }
-
-        BuildBirdFlocks();
 
         MakeTrigger("Fall Kill Zone", transform, new Vector3(0f, FallHeight - 1f, 45f),
             new Vector3(360f, 2f, 420f), ParkourTrigger.Action.Fall);
@@ -468,42 +465,6 @@ public sealed partial class ParkourLevel : MonoBehaviour
             float hh = 55f + (float)random.NextDouble() * 65f;
             Box("Gedung Jauh", horizon, new Vector3(hx, -20f + hh * 0.5f, hz), new Vector3(hw, hh, hw),
                 skylineWindowMaterial != null ? skylineWindowMaterial : steel, false);
-        }
-    }
-
-    private void BuildAmbientDrones()
-    {
-        var group = Node("Drones", transform, Vector3.zero);
-        for (int i = 0; i < 4; i++)
-        {
-            var drone = Node($"Sky Drone {i + 1}", group, Vector3.zero);
-            Box("Rangka Drone", drone, Vector3.zero, new Vector3(0.75f, 0.16f, 1.15f), steel);
-            Box("Lampu Depan", drone, new Vector3(0f, 0f, 0.60f), new Vector3(0.45f, 0.08f, 0.06f), mint);
-            Box("Lampu Belakang", drone, new Vector3(0f, 0f, -0.60f), new Vector3(0.35f, 0.08f, 0.06f), amber);
-            float altitude = 11f + i * 4.8f;
-            float rx = 20f + i * 9f;
-            float rz = 26f + i * 10f;
-            ambientMotion.RegisterDrone(drone, new Vector3((i - 1.5f) * 7f, altitude, 28f + i * 12f), rx, rz, 0.13f + i * 0.035f, i * 1.6f, 0.9f);
-        }
-    }
-
-    private void BuildBirdFlocks()
-    {
-        var flockGroup = Node("Burung Kota", transform, Vector3.zero);
-        for (int f = 0; f < 2; f++)
-        {
-            Vector3 center = new Vector3(f == 0 ? -16f : 18f, 14f + f * 5f, 22f + f * 28f);
-            for (int b = 0; b < 4; b++)
-            {
-                var bird = Node($"Burung {f + 1}-{b + 1}", flockGroup, center);
-                Box("Badan Burung", bird, Vector3.zero, new Vector3(0.14f, 0.10f, 0.34f), steel);
-                var lWing = Node("Sayap Kiri", bird, new Vector3(-0.06f, 0.02f, 0f));
-                Box("Bulu Kiri", lWing, new Vector3(-0.24f, 0f, 0f), new Vector3(0.48f, 0.04f, 0.18f), steel);
-                var rWing = Node("Sayap Kanan", bird, new Vector3(0.06f, 0.02f, 0f));
-                Box("Bulu Kanan", rWing, new Vector3(0.24f, 0f, 0f), new Vector3(0.48f, 0.04f, 0.18f), steel);
-                ambientMotion.RegisterBird(bird, lWing, rWing, center + new Vector3((b - 1.5f) * 1.8f, b * 0.4f, b * 1.2f),
-                    16f + b * 2.5f, 20f + b * 3f, 0.22f + f * 0.05f, b * 0.42f + f * 3.1f, 6.8f + b * 0.6f, 0.7f);
-            }
         }
     }
 
