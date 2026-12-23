@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Linq;
 
 namespace MCPForUnity.Runtime.Helpers
 {
@@ -8,19 +9,25 @@ namespace MCPForUnity.Runtime.Helpers
     /// <summary>
     /// Version-compatible wrapper for enumerating loaded assemblies.
     ///
-    /// API timeline:
-    ///   Pre-6.8           : AppDomain.CurrentDomain.GetAssemblies()
-    ///   6.8 (CoreCLR)     : UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies()
-    ///                       (Unity 6.8 replaces Mono with CoreCLR and warns on
-    ///                        AppDomain.GetAssemblies — see the official Path to
-    ///                        CoreCLR 2026 upgrade guide.)
-    ///
-    /// Uses runtime reflection to discover the new API once and cache a delegate,
-    /// so calling code stays warning-free across versions and survives the
-    /// eventual removal of AppDomain.GetAssemblies if Unity ever takes that step.
+    /// Unity 6.6 and newer use CurrentAssemblies directly.
+    /// Older versions probe for the API and fall back to AppDomain when unavailable.
     /// </summary>
     public static class UnityAssembliesCompat
     {
+        /// <summary>Loads compiled managed code into Unity's assembly context.</summary>
+        public static Assembly LoadFromBytes(byte[] assemblyBytes)
+        {
+#if UNITY_6000_6_OR_NEWER
+            return UnityEngine.Assemblies.CurrentAssemblies.LoadFromBytes(assemblyBytes);
+#else
+            return Assembly.Load(assemblyBytes);
+#endif
+        }
+
+#if UNITY_6000_6_OR_NEWER
+        public static Assembly[] GetLoadedAssemblies() =>
+            UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies().ToArray();
+#else
         // Candidate assembly-qualified names to try BEFORE falling back to a full
         // assembly scan. Probing by name avoids calling AppDomain.GetAssemblies on
         // CoreCLR (where it emits warnings) in the common case.
@@ -37,7 +44,7 @@ namespace MCPForUnity.Runtime.Helpers
 
         /// <summary>
         /// Returns all currently loaded managed assemblies in this Unity process.
-        /// On Unity 6.8+ (CoreCLR) this dispatches to
+        /// When available this dispatches to
         /// <c>UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies()</c>;
         /// otherwise falls back to <c>AppDomain.CurrentDomain.GetAssemblies()</c>.
         /// </summary>
@@ -117,5 +124,6 @@ namespace MCPForUnity.Runtime.Helpers
                 return () => (Assembly[])method.Invoke(null, null);
             }
         }
+#endif
     }
 }

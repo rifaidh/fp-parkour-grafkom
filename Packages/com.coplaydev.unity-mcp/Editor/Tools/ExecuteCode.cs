@@ -373,7 +373,7 @@ namespace MCPForUnity.Editor.Tools
                             return null;
                         }
 
-                        return Assembly.Load(File.ReadAllBytes(outputAssemblyPath));
+                        return UnityAssembliesCompat.LoadFromBytes(File.ReadAllBytes(outputAssemblyPath));
                     }
                     finally
                     {
@@ -543,7 +543,11 @@ namespace MCPForUnity.Editor.Tools
                 try
                 {
                     if (assembly.IsDynamic) continue;
+#if UNITY_6000_6_OR_NEWER
+                    var location = assembly.GetLoadedAssemblyPath();
+#else
                     var location = assembly.Location;
+#endif
                     if (string.IsNullOrEmpty(location)) continue;
                     if (!File.Exists(location)) continue;
                     paths.Add(location);
@@ -844,7 +848,7 @@ namespace MCPForUnity.Editor.Tools
                     }
 
                     ms.Seek(0, SeekOrigin.Begin);
-                    return Assembly.Load(ms.ToArray());
+                    return UnityAssembliesCompat.LoadFromBytes(ms.ToArray());
                 }
             }
             catch (Exception e)
